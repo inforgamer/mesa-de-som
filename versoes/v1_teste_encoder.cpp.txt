@@ -1,0 +1,74 @@
+// =====================================================================
+//  TESTE DO ENCODER - ESP8266
+//
+//  Ligacao:  perna do MEIO -> GND | pontas -> D1 e D2
+//
+//  O que voce deve ver:
+//   - LED AZUL DA PLACA pisca toda vez que o encoder mexe
+//   - Monitor Serial (115200) mostra as pernas e conta os cliques
+//   - A cada 3 s aparece "[vivo]" so pra provar que o ESP ta rodando
+// =====================================================================
+#include <Arduino.h>
+#include <ESP8266WiFi.h>
+
+const int ENC_A = D1;
+const int ENC_B = D2;
+const int LED   = LED_BUILTIN;   // LED azul da placa (acende com LOW)
+
+const int8_t QDEC[16] = { 0, -1, 1, 0,  1, 0, 0, -1,  -1, 0, 0, 1,  0, 1, -1, 0 };
+
+uint8_t lastAB = 0;
+long passos = 0;           // cada mudanca valida das pernas
+long mudancasBrutas = 0;   // qualquer mudanca, valida ou nao
+unsigned long ledAte = 0;
+unsigned long ultimoVivo = 0;
+
+uint8_t readAB() {
+  return (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
+}
+
+void setup() {
+  WiFi.mode(WIFI_OFF);
+  Serial.begin(115200);
+  pinMode(ENC_A, INPUT_PULLUP);
+  pinMode(ENC_B, INPUT_PULLUP);
+  pinMode(LED, OUTPUT);
+  digitalWrite(LED, HIGH);   // apagado
+
+  delay(300);
+  lastAB = readAB();
+  Serial.println();
+  Serial.println("=== TESTE DO ENCODER ===");
+  Serial.printf("Estado inicial: A(D1)=%d  B(D2)=%d\n", (lastAB >> 1) & 1, lastAB & 1);
+  Serial.println("Gira a rodinha devagar...");
+}
+
+void loop() {
+  unsigned long now = millis();
+  uint8_t ab = readAB();
+
+  if (ab != lastAB) {
+    int d = QDEC[(lastAB << 2) | ab];
+    lastAB = ab;
+    mudancasBrutas++;
+    passos += d;
+
+    digitalWrite(LED, LOW);   // acende o LED azul
+    ledAte = now + 60;
+
+    Serial.printf("A=%d B=%d | passo %s | total de passos: %ld | cliques (/4): %ld | cliques (/2): %ld\n",
+                  (ab >> 1) & 1, ab & 1,
+                  d > 0 ? "+1" : (d < 0 ? "-1" : "INVALIDO (ruido)"),
+                  passos, passos / 4, passos / 2);
+  }
+
+  if (ledAte && (long)(now - ledAte) >= 0) {
+    digitalWrite(LED, HIGH);
+    ledAte = 0;
+  }
+
+  if (now - ultimoVivo >= 3000) {
+    ultimoVivo = now;
+    Serial.printf("[vivo] A=%d B=%d | mudancas: %ld\n", (ab >> 1) & 1, ab & 1, mudancasBrutas);
+  }
+}
