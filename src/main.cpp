@@ -52,6 +52,8 @@ const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
 const int BTN_PIN = A0;
 const int BTN_LIMITS[5] = { 170, 426, 563, 648, 850 };   // meio do caminho entre as leituras
 enum { BTN_GE, BTN_SP, BTN_DC, BTN_CLOCK, BTN_PLAY, NUM_BUTTONS };
+// Funcao de cada degrau da escada (do GND pra cima), na ordem em que os botoes estao na protoboard
+const uint8_t BTN_AT[NUM_BUTTONS] = { BTN_SP, BTN_CLOCK, BTN_DC, BTN_GE, BTN_PLAY };
 
 // ---------------- CANAIS ----------------
 // A ordem aqui = a ordem do slider_mapping no config.yaml
@@ -238,7 +240,7 @@ void updateEncoder() {
 // Qual botao a escada esta mostrando: -1 = nenhum. So um por vez (o de menor leitura ganha).
 int readButton() {
   int v = analogRead(BTN_PIN);
-  for (int i = 0; i < NUM_BUTTONS; i++) if (v < BTN_LIMITS[i]) return (i == BTN_PLAY && !PLAY_ENABLED) ? -1 : i;
+  for (int i = 0; i < NUM_BUTTONS; i++) if (v < BTN_LIMITS[i]) return (BTN_AT[i] == BTN_PLAY && !PLAY_ENABLED) ? -1 : BTN_AT[i];
   return -1;
 }
 
@@ -318,7 +320,7 @@ void readSerial() {
 // ---------------- MEMORIA (EEPROM) ----------------
 // O Uno reinicia toda vez que o PC abre a porta (boot, USB caindo, reconexao):
 // sem isto os volumes voltavam pra 50% a cada vez. Grava 2 s depois da ultima mudanca.
-const uint8_t EEPROM_MAGIC = 0xA7;   // troque se mudar o formato abaixo
+const uint8_t EEPROM_MAGIC = 0xA8;   // troque se mudar o formato abaixo
 const unsigned long SAVE_DELAY_MS = 2000;
 struct Saved { int value; bool muted; };
 
