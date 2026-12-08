@@ -26,6 +26,8 @@
 //                              O:NOME              (saida de som que ficou ligada)
 //  Manda pro PC:               K:PLAY / K:NEXT / K:PREV  (o deej_mesa aperta a tecla de midia)
 //                              K:OUT? / K:OUT      (qual saida esta ligada / passa pra proxima)
+//  Painel do MP3 (KEY1 no A2): M1..M3 canais, M4 anterior, M5 play/pause, M6 proxima,
+//                      TUP/TDN volume, BAND troca de saida, AMS muta o canal
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
@@ -373,6 +375,59 @@ void updateButtons() {
   }
 }
 
+// ---------------- BOTOES DO PAINEL DO MP3 ----------------
+// KEY1 do conector do painel no A2, com a puxada interna. Leituras medidas (2026-12-08):
+// M1 14, M2 19, M3 25, M4 31, M5 43, M6 59, BAND 83, TUP 111, TDN 164, AMS 527; solto 1023.
+// (o KEY2 ficou de fora: com a puxada interna as leituras dele pulam e se misturam;
+//  precisa de um resistor de 1k..4,7k do 5V ao A3)
+const int PANEL_PIN = A2;
+enum { P_M1, P_M2, P_M3, P_M4, P_M5, P_M6, P_BAND, P_TUP, P_TDN, P_AMS, NUM_PANEL };
+const int PANEL_LIMITS[NUM_PANEL] = { 16, 22, 28, 37, 51, 71, 97, 137, 345, 775 };   // meio do caminho
+const unsigned long REPEAT_DELAY_MS = 500, REPEAT_MS = 150;   // TUP/TDN segurado repete
+
+int readPanel() {
+  int v = analogRead(PANEL_PIN);
+  for (int i = 0; i < NUM_PANEL; i++) if (v < PANEL_LIMITS[i]) return i;
+  return -1;
+}
+
+int panelStable = -1, panelLastRead = -1;
+unsigned long panelChangedAt = 0, panelRepeatAt = 0;
+
+void panelPressed(int k, unsigned long now) {
+  switch (k) {
+    case P_M1: case P_M2: case P_M3: pressed(BTN_GE + (k - P_M1), now); break;   // escolhe o canal
+    case P_M4: Serial.println(F("K:PREV")); break;
+    case P_M5: Serial.println(F("K:PLAY")); break;
+    case P_M6: Serial.println(F("K:NEXT")); break;
+    case P_TUP: changeVolume(+1); break;
+    case P_TDN: changeVolume(-1); break;
+    case P_BAND:                                   // modo de troca de saida: entra, e cada toque passa pra proxima
+      if (outMode) Serial.println(F("K:OUT"));
+      else { outMode = true; strcpy(outName, "SAIDA"); Serial.println(F("K:OUT?")); }
+      outActionAt = now;
+      break;
+    case P_AMS:                                    // muta o canal escolhido
+      channels[current].muted = !channels[current].muted;
+      lcdChannelUntil = now + LCD_CHANNEL_MS;
+      break;
+  }
+}
+
+void updatePanel() {
+  unsigned long now = millis();
+  int r = readPanel();
+  if (r != panelLastRead) { panelLastRead = r; panelChangedAt = now; }
+  if (now - panelChangedAt >= DEBOUNCE_MS && r != panelStable) {
+    panelStable = r;
+    if (r >= 0) { panelRepeatAt = now + REPEAT_DELAY_MS; panelPressed(r, now); }
+  }
+  if ((panelStable == P_TUP || panelStable == P_TDN) && (long)(now - panelRepeatAt) >= 0) {
+    panelRepeatAt += REPEAT_MS;
+    panelPressed(panelStable, now);
+  }
+}
+
 // ---------------- SERIAL (deej) ----------------
 void sendValues() {
   for (int i = 0; i < NUM_CHANNELS; i++) {
@@ -440,6 +495,7 @@ void setup() {
   pinMode(ENC_B, INPUT_PULLUP);
   for (int s = 0; s < 7; s++) { pinMode(SEG[s], OUTPUT); digitalWrite(SEG[s], LOW); }
   for (int d = 0; d < 2; d++) { pinMode(DIG[d], OUTPUT); digitalWrite(DIG[d], HIGH); }
+  pinMode(PANEL_PIN, INPUT_PULLUP);
   pinMode(BTN_PIN, INPUT_PULLUP);  // puxada externa de 600 ohm + interna: fio solto le "nenhum botao", nao lixo
 
   loadVolumes();
@@ -457,6 +513,7 @@ void setup() {
 void loop() {
   updateEncoder();
   updateButtons();
+  updatePanel();
   readSerial();
   updateShown();
   refreshDisplay();
