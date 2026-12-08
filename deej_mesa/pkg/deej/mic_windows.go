@@ -16,7 +16,11 @@ import (
 	"go.uber.org/zap"
 )
 
-var iidAudioMeterInformation = ole.NewGUID("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
+var (
+	iidAudioMeterInformation = ole.NewGUID("{C02216F6-8C67-4B5B-9D00-D008E73E0064}")
+	iidAudioClient           = ole.NewGUID("{1CB9AD4C-DBFA-4C32-B178-C2F568A703B2}")
+	iidAudioCaptureClient    = ole.NewGUID("{C8ADBD64-E71E-48A0-A4DE-185C395CD317}")
+)
 
 // comCall chama o metodo numero index da tabela de um objeto COM (o go-wca nao tem IAudioMeterInformation)
 func comCall(obj uintptr, index int, args ...uintptr) uintptr {
@@ -26,25 +30,88 @@ func comCall(obj uintptr, index int, args ...uintptr) uintptr {
 	return hr
 }
 
-func openMicMeter() (uintptr, error) {
-	var mmde *wca.IMMDeviceEnumerator
-	if err := wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, wca.CLSCTX_ALL, wca.IID_IMMDeviceEnumerator, &mmde); err != nil {
-		return 0, err
+// micTap: o medidor de nivel do mic + uma captura nossa. O Windows so mede o nivel
+// quando algum programa esta gravando; sem a captura a barra so mexia com o Discord aberto.
+type micTap struct{ meter, client, capture uintptr }
+
+func (m *micTap) close() {
+	if m.client != 0 {
+		comCall(m.client, 11) // Stop
 	}
-	defer mmde.Release()
-	var mmd *wca.IMMDevice
-	if err := mmde.GetDefaultAudioEndpoint(wca.ECapture, wca.ECommunications, &mmd); err != nil {
-		return 0, err
+	for _, obj := range []uintptr{m.capture, m.client, m.meter} {
+		if obj != 0 {
+			comCall(obj, 2) // Release
+		}
 	}
-	defer mmd.Release()
+	*m = micTap{}
+}
+
+func activate(mmd *wca.IMMDevice, iid *ole.GUID) (uintptr, error) {
 	// chamada direta: o Activate do go-wca passa o CLSCTX por ponteiro em vez de valor
-	var meter uintptr
+	var obj uintptr
 	hr, _, _ := syscall.SyscallN(mmd.VTable().Activate, uintptr(unsafe.Pointer(mmd)),
-		uintptr(unsafe.Pointer(iidAudioMeterInformation)), uintptr(wca.CLSCTX_ALL), 0, uintptr(unsafe.Pointer(&meter)))
+		uintptr(unsafe.Pointer(iid)), uintptr(wca.CLSCTX_ALL), 0, uintptr(unsafe.Pointer(&obj)))
 	if hr != 0 {
 		return 0, ole.NewError(hr)
 	}
-	return meter, nil
+	return obj, nil
+}
+
+func openMic() (m micTap, err error) {
+	var mmde *wca.IMMDeviceEnumerator
+	if err = wca.CoCreateInstance(wca.CLSID_MMDeviceEnumerator, 0, wca.CLSCTX_ALL, wca.IID_IMMDeviceEnumerator, &mmde); err != nil {
+		return
+	}
+	defer mmde.Release()
+	var mmd *wca.IMMDevice
+	if err = mmde.GetDefaultAudioEndpoint(wca.ECapture, wca.ECommunications, &mmd); err != nil {
+		return
+	}
+	defer mmd.Release()
+	defer func() {
+		if err != nil {
+			m.close()
+		}
+	}()
+
+	if m.meter, err = activate(mmd, iidAudioMeterInformation); err != nil {
+		return
+	}
+	if m.client, err = activate(mmd, iidAudioClient); err != nil {
+		return
+	}
+	var format uintptr
+	if hr := comCall(m.client, 8, uintptr(unsafe.Pointer(&format))); hr != 0 { // GetMixFormat
+		return m, ole.NewError(hr)
+	}
+	defer ole.CoTaskMemFree(format)
+	// compartilhado, buffer de 200 ms (em unidades de 100 ns)
+	if hr := comCall(m.client, 3, 0, 0, 2000000, 0, format, 0); hr != 0 { // Initialize
+		return m, ole.NewError(hr)
+	}
+	if hr := comCall(m.client, 14, uintptr(unsafe.Pointer(iidAudioCaptureClient)), uintptr(unsafe.Pointer(&m.capture))); hr != 0 { // GetService
+		return m, ole.NewError(hr)
+	}
+	if hr := comCall(m.client, 10); hr != 0 { // Start
+		return m, ole.NewError(hr)
+	}
+	return m, nil
+}
+
+// drain joga fora o audio capturado (so queremos o medidor ligado)
+func (m *micTap) drain() {
+	for {
+		var packet uint32
+		if comCall(m.capture, 5, uintptr(unsafe.Pointer(&packet))) != 0 || packet == 0 { // GetNextPacketSize
+			return
+		}
+		var data uintptr
+		var frames, flags uint32
+		if comCall(m.capture, 3, uintptr(unsafe.Pointer(&data)), uintptr(unsafe.Pointer(&frames)), uintptr(unsafe.Pointer(&flags)), 0, 0) != 0 { // GetBuffer
+			return
+		}
+		comCall(m.capture, 4, uintptr(frames)) // ReleaseBuffer
+	}
 }
 
 func (sio *SerialIO) sendMic(logger *zap.SugaredLogger, conn io.ReadWriteCloser, done chan struct{}) {
@@ -56,15 +123,9 @@ func (sio *SerialIO) sendMic(logger *zap.SugaredLogger, conn io.ReadWriteCloser,
 	ticker := time.NewTicker(100 * time.Millisecond)
 	defer ticker.Stop()
 
-	var meter uintptr
+	var mic micTap
 	var openedAt time.Time
-	release := func() {
-		if meter != 0 {
-			comCall(meter, 2) // Release
-			meter = 0
-		}
-	}
-	defer release()
+	defer mic.close()
 
 	last := -1
 	for {
@@ -74,21 +135,21 @@ func (sio *SerialIO) sendMic(logger *zap.SugaredLogger, conn io.ReadWriteCloser,
 		case <-ticker.C:
 		}
 		// reabre a cada 10 s: o microfone padrao pode ter mudado
-		if meter == 0 || time.Since(openedAt) > 10*time.Second {
-			release()
+		if mic.meter == 0 || time.Since(openedAt) > 10*time.Second {
+			mic.close()
 			var err error
-			if meter, err = openMicMeter(); err != nil {
-				meter = 0
-				logger.Debugw("No mic meter", "error", err)
+			if mic, err = openMic(); err != nil {
+				logger.Debugw("No mic", "error", err)
 			}
 			openedAt = time.Now()
-			if meter == 0 {
+			if mic.meter == 0 {
 				continue
 			}
 		}
+		mic.drain()
 		var peak float32
-		if comCall(meter, 3, uintptr(unsafe.Pointer(&peak))) != 0 { // GetPeakValue
-			release()
+		if comCall(mic.meter, 3, uintptr(unsafe.Pointer(&peak))) != 0 { // GetPeakValue
+			mic.close()
 			continue
 		}
 		n := micBars(peak)
