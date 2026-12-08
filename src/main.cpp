@@ -69,10 +69,12 @@ const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
 // luz de fundo da tela por um PNP (A1015): emissor no 5V, coletor no LED+, base no pino 12 com 300 ohm.
 // PNP liga com a base em LOW. Sem o transistor, nada acontece.
 const int BACKLIGHT_PIN = 12;
-// Os 5 botoes ficam no A0 por uma escada de resistores (2x300 do 5V ao A0; 4x300 em serie
-// a partir do GND, cada botao liga o A0 num ponto). Leitura esperada: 0, 341, 512, 614, 682; solto = 1023.
+// Os 4 botoes ficam no A0 por uma escada de resistores: puxada de 1x300 do 5V ao A0 (o outro 300
+// foi pra base do transistor da luz) + a interna; 3x300 em serie a partir do GND, cada botao liga
+// o A0 num ponto. Leitura esperada por degrau: 0, 512, 682, 767; solto = 1023.
+// O 5o degrau (play, 818) nao existe: o limite dele e igual ao do 4o, entao nunca e lido.
 const int BTN_PIN = A0;
-const int BTN_LIMITS[5] = { 170, 426, 563, 648, 850 };   // meio do caminho entre as leituras
+const int BTN_LIMITS[5] = { 256, 597, 725, 895, 895 };   // meio do caminho entre as leituras
 enum { BTN_GE, BTN_SP, BTN_DC, BTN_CLOCK, BTN_PLAY, NUM_BUTTONS };
 // Funcao de cada degrau da escada (do GND pra cima), na ordem em que os botoes estao na protoboard
 const uint8_t BTN_AT[NUM_BUTTONS] = { BTN_DC, BTN_SP, BTN_CLOCK, BTN_GE, BTN_PLAY };
