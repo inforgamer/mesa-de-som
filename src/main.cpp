@@ -17,7 +17,7 @@
 //  Tela LCD: mexeu, mostra canal e volume (ex: "SPOT  45") por 3 s; depois a musica correndo.
 //            Digito pequeno = numero do canal. MONO = mudo, LOUD = 80%+ (so junto com o volume).
 //            A barra em arco e um VU do som que esta tocando; o equalizador acende junto.
-//  Luz da tela: transistor no pino 12, mais fraca a noite (22h..7h).
+//  Luz da tela: PNP (A1015) no pino 12, mais fraca a noite (22h..7h).
 //
 //  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
@@ -66,7 +66,8 @@ const int SEG[7] = { 5, 6, 7, 8, 9, 10, 11 };
 const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
 // tela LCD do MP3 (C+5V, INH e LED+ no 5V). Mapa em LCD_MAPA.md
 const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
-// luz de fundo da tela por transistor (base com resistor no pino 12; sem o transistor, nada acontece)
+// luz de fundo da tela por um PNP (A1015): emissor no 5V, coletor no LED+, base no pino 12 com 300 ohm.
+// PNP liga com a base em LOW. Sem o transistor, nada acontece.
 const int BACKLIGHT_PIN = 12;
 // Os 5 botoes ficam no A0 por uma escada de resistores (2x300 do 5V ao A0; 4x300 em serie
 // a partir do GND, cada botao liga o A0 num ponto). Leitura esperada: 0, 341, 512, 614, 682; solto = 1023.
@@ -140,7 +141,7 @@ void refreshDisplay() {
   for (int d = 0; d < 2; d++) digitalWrite(DIG[d], (shown[d] >> seg) & 1 ? LOW : HIGH);
   digitalWrite(SEG[seg], HIGH);
   // luz da tela: liga em "nivel" de cada 7 passos (PWM feito aqui, o 12 nao tem PWM de hardware)
-  digitalWrite(BACKLIGHT_PIN, seg < backlightLevel() ? HIGH : LOW);
+  digitalWrite(BACKLIGHT_PIN, seg < backlightLevel() ? LOW : HIGH);   // LOW = PNP ligado
 }
 
 // ---------------- TELA LCD (CD75823B, protocolo CCB) ----------------
@@ -453,6 +454,7 @@ void setup() {
 
   pinMode(LCD_CE, OUTPUT); pinMode(LCD_CLK, OUTPUT); pinMode(LCD_DAT, OUTPUT);
   digitalWrite(LCD_CE, LOW); digitalWrite(LCD_CLK, LOW);
+  digitalWrite(BACKLIGHT_PIN, HIGH);   // comeca com o PNP desligado
   pinMode(BACKLIGHT_PIN, OUTPUT);
 
   lastAB = readAB();

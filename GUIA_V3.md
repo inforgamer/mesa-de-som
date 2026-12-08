@@ -86,13 +86,15 @@ Se mudar a ordem dos botões na protoboard, mude `BTN_AT` em `src/main.cpp`.
 - **Display de 7 segmentos**: só a hora (hora, minutos, apagão).
 - **Barra em arco**: VU do som que está tocando no PC.
 
-### Luz da tela (opcional, ainda não montada)
-O firmware já liga a luz da tela pelo **pino 12**, mais fraca das 22h às 7h. Precisa de um transistor NPN entre o 5V e o LED+ da tela:
-- **coletor** no 5V;
-- **base** no pino 12, com um resistor de 300 Ω;
-- **emissor** no LED+ da tela (tire o LED+ do 5V).
+### Luz da tela (mais fraca a noite)
+O firmware controla a luz da tela pelo **pino 12**: brilho cheio de dia, 2/7 das 22h às 7h.
+Usa um transistor **PNP A1015**. Olhando a face reta, pernas para baixo: **E C B** (emissor, coletor, base).
 
-Confira as pernas pelo código escrito no transistor antes de ligar.
+| Perna do A1015 | Vai em |
+|---|---|
+| E (esquerda) | 5V |
+| C (meio) | LED+ da tela (tire o LED+ do 5V) |
+| B (direita) | pino 12, com o resistor de 300 Ω no caminho |
 
 ## Se der errado
 - Um número aparece "torto": dois fios de segmento estão trocados. Compare com a tabela.
