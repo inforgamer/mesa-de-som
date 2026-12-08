@@ -1,0 +1,63 @@
+#include <Arduino.h>
+// Teste da tela do MP3 de carro (chip CD75823B / LC75823), protocolo CCB.
+// Ligacao: C+5V e INH -> 5V | GND -> GND | CE -> A5 | CLK -> 13 | DAT -> 4
+// 1) Acende TUDO e fica assim ate apertar GE (para foto).
+// 2) Depois acende 8 pedacinhos por vez (1 byte): GE (pino 12) = proximo, SP (A0) = anterior.
+//    O numero do pedacinho aparece no Monitor Serial (115200).
+const int CE = A5, CLK = 13, DAT = 4;
+const int BTN_NEXT = 12, BTN_PREV = A0;
+const uint8_t ADDR = 0x82;      // 41H do datasheet, ja na ordem de envio
+const int NBYTES = 20;          // D1..D156 + 4 bits de controle no fim (zerados = tela normal)
+const int NBITS = 32;          // passos do mapa: 1 bit por vez, bytes 1..4 (caracteres 1 e 2)
+uint8_t buf[NBYTES];
+
+void ccbSend() {
+  digitalWrite(CE, LOW);
+  shiftOut(DAT, CLK, MSBFIRST, ADDR);
+  digitalWrite(CE, HIGH);
+  for (int i = 0; i < NBYTES; i++) shiftOut(DAT, CLK, MSBFIRST, buf[i]);
+  digitalWrite(CE, LOW);
+}
+
+void showOnly(int n) {            // n = 0..31: acende so o bit D(n+1); D1 e o primeiro enviado (bit 7 do byte 0)
+  memset(buf, 0, NBYTES);
+  buf[n / 8] = 0x80 >> (n % 8);
+  ccbSend();
+  Serial.print(F("bit ")); Serial.print(n + 1); Serial.print(F(" de ")); Serial.println(NBITS);
+}
+
+bool pressed(int pin, bool &last) {
+  bool now = digitalRead(pin) == LOW;
+  bool edge = now && !last;
+  last = now;
+  return edge;
+}
+
+int cur = 0;
+bool lastNext = false, lastPrev = false;
+
+void setup() {
+  Serial.begin(115200);
+  pinMode(CE, OUTPUT); pinMode(CLK, OUTPUT); pinMode(DAT, OUTPUT);
+  digitalWrite(CE, LOW); digitalWrite(CLK, LOW);
+  pinMode(BTN_NEXT, INPUT_PULLUP); pinMode(BTN_PREV, INPUT_PULLUP);
+  delay(200);
+  Serial.println(F("Tela: TUDO aceso. Aperte GE para comecar o mapa"));
+  memset(buf, 0xFF, NBYTES);
+  buf[NBYTES - 1] = 0xF0;          // ultimos 4 bits sao controle: deixa em 0
+  ccbSend();
+  // fica tudo aceso ate apertar GE (para tirar foto da tela inteira)
+  bool l = false;
+  while (!pressed(BTN_NEXT, l)) delay(30);
+  lastNext = true;
+  Serial.println(F("Agora GE = proximo, SP = anterior"));
+  showOnly(cur);
+}
+
+void loop() {
+  if (pressed(BTN_NEXT, lastNext)) { cur = (cur + 1) % NBITS; showOnly(cur); }
+  if (pressed(BTN_PREV, lastPrev)) { cur = (cur + NBITS - 1) % NBITS; showOnly(cur); }
+  static unsigned long lastResend = 0;
+  if (millis() - lastResend >= 100) { lastResend = millis(); ccbSend(); }  // reenvia: testa se o apagar era perda de dados
+  delay(30);
+}
