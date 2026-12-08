@@ -1,0 +1,35 @@
+# Mesa de som caseira v2 (botao unico) - configuracao do deej
+# Coloque este arquivo na mesma pasta do deej.exe (substituindo o original)
+#
+# Ordem dos canais (igual ao codigo do ESP8266):
+#   0 = Geral    (LED branco)
+#   1 = Musica   (LED verde)
+#   2 = Discord  (LED roxo)
+#   3 = Jogo     (LED vermelho)  -> deej.current = o programa aberto na frente
+#   4 = Mic      (LED ciano)
+#
+# Opcoes uteis:
+#   master        -> volume geral do PC
+#   mic           -> microfone padrao
+#   deej.current  -> o programa que esta aberto na frente
+#   deej.unmapped -> tudo que nao esta em outro canal
+#   nome.exe      -> um programa especifico (ex: spotify.exe, discord.exe)
+#   Para juntar varios programas num canal, use uma lista:
+#     1:
+#       - spotify.exe
+#       - chrome.exe
+
+slider_mapping:
+  0: master        # Voicemeeter ignora este volume: a ponte_voicemeeter.ps1 copia ele pro fader
+  1: spotify.exe
+  2: discord.exe
+  3: mic
+
+# Troque pela porta do ESP (aparece no PlatformIO / Gerenciador de Dispositivos)
+com_port: COM6
+
+# Tem que ser igual ao BAUD do codigo
+baud_rate: 115200
+
+invert_sliders: false
+noise_reduction: low
