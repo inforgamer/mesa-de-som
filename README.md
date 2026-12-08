@@ -11,7 +11,7 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 
 | Botão | Canal | Na tela | Controla |
 |---|---|---|---|
-| Geral | Geral | `GERAL` | fader do Voicemeeter (Strip 3), até 0 dB |
+| Geral | Geral | `GERAL` | fader do Voicemeeter (Strip 3), até +12 dB |
 | Relógio | — | — | troca o display entre volume Geral e hora |
 | Spotify | Spotify | `SPOT` | volume do `spotify.exe` |
 | Discord | Discord | `DISC` | volume do `discord.exe` |
@@ -41,7 +41,7 @@ encoder + botões -> Arduino Uno --USB "v0|v1|v2"----> deej_mesa -> volume de ca
   - reconecta sozinho se a USB cair.
   - Compilar: `go build -o ../deej_mesa.exe -ldflags "-H=windowsgui -X main.buildType=release" ./pkg/deej/cmd` dentro de `deej_mesa/`. (sem `-s -w`: com eles o Windows Defender apagou o exe como falso positivo)
 - **[`config.yaml`](config.yaml):** configuração do deej (canais, porta COM).
-- **[`ponte_voicemeeter.ps1`](ponte_voicemeeter.ps1):** o Voicemeeter ignora o volume do Windows. Esta ponte lê o volume geral do Windows e copia para o fader `Strip[3]` pela `VoicemeeterRemote64.dll`. 0% vira -60 dB e 100% vira 0 dB; acima de 0 dB distorcia.
+- **[`ponte_voicemeeter.ps1`](ponte_voicemeeter.ps1):** o Voicemeeter ignora o volume do Windows. Esta ponte lê o volume geral do Windows e copia para o fader `Strip[3]` pela `VoicemeeterRemote64.dll`. 0% vira -60 dB e 100% vira +12 dB, o máximo do fader. Acima de 0 dB pode estourar.
 - **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o `deej_mesa.exe` e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
 
 ## Hardware

@@ -1,4 +1,4 @@
-# =====================================================================
+﻿# =====================================================================
 #  PONTE: volume do Windows -> Voicemeeter
 #
 #  O deej (canal "master") muda o volume da saida padrao do Windows,
@@ -58,12 +58,13 @@ public static class Ponte {
 }
 "@
 
-# 0..1 -> dB do fader em degraus iguais: 0% = -60 dB (fundo), 100% = 0 dB (acima de 0 dB distorcia)
+# 0..1 -> dB do fader em degraus iguais: 0% = -60 dB (fundo), 100% = +12 dB (o maximo do fader).
+# Acima de 0 dB pode estourar; foi pedido assim para ter volume extra.
 # (a conta "de ouvido", 20*log10, dava pulos enormes perto do fundo: -23, -30, -60)
-function Converter-ParaDb([float]$s) { -60 + 60 * $s }
+function Converter-ParaDb([float]$s) { -60 + 72 * $s }
 
 # Auto-checagem da conversao
-if ((Converter-ParaDb 1) -ne 0 -or (Converter-ParaDb 0) -ne -60 -or [math]::Round((Converter-ParaDb 0.5), 1) -ne -30) { throw 'conversao de dB errada' }
+if ((Converter-ParaDb 1) -ne 12 -or (Converter-ParaDb 0) -ne -60 -or [math]::Round((Converter-ParaDb 0.5), 1) -ne -24) { throw 'conversao de dB errada' }
 
 # No boot a ponte abre antes do Voicemeeter: se conectar cedo demais, fica surda. Espera ele abrir.
 # shortcut: se o Voicemeeter for fechado e aberto de novo, reinicie a ponte (atalho Mesa de Som nao reinicia sozinho).
