@@ -1,22 +1,31 @@
 // =====================================================================
-//  MESA DE SOM CASEIRA v4 - Arduino Uno + deej_mesa
+//  MESA DE SOM CASEIRA v5 - Arduino Uno + deej_mesa
 //
-//  1 encoder (rodinha de mouse) + 5 botoes num pino so (escada de resistores no A0)
+//  1 encoder (rodinha de mouse) + 4 botoes num pino so (escada de resistores no A0)
 //  + display de 2 digitos + tela LCD do MP3 de carro (CD75823B)
 //
-//  APERTA GE/SP/dc ... escolhe o canal
+//  APERTA Geral/Spotify/Discord ... escolhe o canal
 //  SEGURA o botao .... muta / desmuta aquele canal
 //  GIRA .............. muda o volume do canal escolhido
+//  2 TOQUES no canal . volume vai pra 100%; 2 toques de novo: volta pro valor de antes
+//  GIRA RAPIDO ....... pula 3x mais
 //  RELOGIO ........... display alterna entre volume Geral e hora
+//  SEGURA RELOGIO .... troca a saida fone <-> caixa no Voicemeeter (a tela mostra o nome da saida)
 //  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima (desligado: PLAY_ENABLED)
 //
 //  Display de 7 segmentos: volume Geral (00..99, "--" mudo) ou a hora: HH, depois MM, depois apaga.
 //  Tela LCD: canal e volume (ex: "SPOT  45") + barra; parada por 3 s, mostra a musica correndo.
+//            Digito pequeno = numero do canal. MONO = mudo, LOUD = 80%+.
+//            Falando no microfone: a barra mostra a voz e o equalizador acende.
+//  Luz da tela: transistor no pino 12, mais fraca a noite (22h..7h).
 //
 //  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
 //                              H:HHMM              (hora, a cada 1 s)
+//                              M:n                 (microfone, 0..13, a cada 100 ms falando)
+//                              O:NOME              (saida de som que ficou ligada)
 //  Manda pro PC:               K:PLAY / K:NEXT / K:PREV  (o deej_mesa aperta a tecla de midia)
+//                              K:OUT               (troca fone <-> caixa)
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
@@ -37,6 +46,12 @@ const unsigned long DOUBLE_TAP_MS = 350;   // play: segundo toque dentro disso =
 const bool PLAY_ENABLED = false;          // botao play (5o degrau da escada) desligado: nao tem botao montado
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
 const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
+const unsigned long ACCEL_MS = 60;         // cliques mais juntos que isso = girando rapido: pula 3x
+const int  ACCEL_FACTOR = 3;
+const int  LOUD_PERCENT = 80;              // icone LOUD acende a partir daqui
+const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: a barra volta a ser o volume
+const int  BACKLIGHT_DAY = 7, BACKLIGHT_NIGHT = 2;   // brilho da luz da tela, 0..7
+const int  NIGHT_FROM_H = 22, NIGHT_TO_H = 7;        // noite: das 22h as 7h
 
 // ---------------- PINOS ----------------
 const int ENC_A = 2;     // ponta do encoder (o GND continua na mesma perna de antes)
@@ -47,6 +62,8 @@ const int SEG[7] = { 5, 6, 7, 8, 9, 10, 11 };
 const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
 // tela LCD do MP3 (C+5V, INH e LED+ no 5V). Mapa em LCD_MAPA.md
 const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
+// luz de fundo da tela por transistor (base com resistor no pino 12; sem o transistor, nada acontece)
+const int BACKLIGHT_PIN = 12;
 // Os 5 botoes ficam no A0 por uma escada de resistores (2x300 do 5V ao A0; 4x300 em serie
 // a partir do GND, cada botao liga o A0 num ponto). Leitura esperada: 0, 341, 512, 614, 682; solto = 1023.
 const int BTN_PIN = A0;
@@ -84,12 +101,24 @@ unsigned long clockAt = 0;         // millis() quando chegou
 // 0..1023 -> 0..99 (o display so tem 2 digitos)
 int toPercent(int v) { return (long)v * 99 / 1023; }
 
+int nowMinutes() {   // minutos do dia (0..1439), -1 = o PC ainda nao mandou a hora
+  if (clockMin < 0) return -1;
+  return (clockMin + (millis() - clockAt) / 60000) % 1440;   // anda sozinho se o PC parar de mandar
+}
+
+int backlightLevel() {
+  int m = nowMinutes();
+  if (m < 0) return BACKLIGHT_DAY;
+  int h = m / 60;
+  return (h >= NIGHT_FROM_H || h < NIGHT_TO_H) ? BACKLIGHT_NIGHT : BACKLIGHT_DAY;
+}
+
 void showNumber(int n) { shown[0] = DIGITS[n / 10]; shown[1] = DIGITS[n % 10]; }
 
 void updateShown() {
   if (clockMode) {
-    if (clockMin < 0) { shown[0] = shown[1] = DASH; return; }
-    int m = (clockMin + (millis() - clockAt) / 60000) % 1440;   // anda sozinho se o PC parar de mandar
+    int m = nowMinutes();
+    if (m < 0) { shown[0] = shown[1] = DASH; return; }
     unsigned long t = (millis() - clockModeAt) % (2 * CLOCK_STEP_MS + CLOCK_GAP_MS);
     if (t < CLOCK_STEP_MS) showNumber(m / 60);
     else if (t < 2 * CLOCK_STEP_MS) showNumber(m % 60);
@@ -113,6 +142,8 @@ void refreshDisplay() {
   seg = (seg + 1) % 7;
   for (int d = 0; d < 2; d++) digitalWrite(DIG[d], (shown[d] >> seg) & 1 ? LOW : HIGH);
   digitalWrite(SEG[seg], HIGH);
+  // luz da tela: liga em "nivel" de cada 7 passos (PWM feito aqui, o 12 nao tem PWM de hardware)
+  digitalWrite(BACKLIGHT_PIN, seg < backlightLevel() ? HIGH : LOW);
 }
 
 // ---------------- TELA LCD (CD75823B, protocolo CCB) ----------------
@@ -121,7 +152,6 @@ void refreshDisplay() {
 const uint8_t LCD_ADDR = 0x82;
 const int LCD_BYTES = 20;
 uint8_t lcdBuf[LCD_BYTES];
-char lcdText[9] = "";
 unsigned long lcdSentAt = 0;
 char song[65] = "";                 // musica mandada pelo PC
 unsigned long lcdChannelUntil = 0;  // ate quando a tela mostra o canal em vez da musica
@@ -133,6 +163,16 @@ enum { A_ = 1 << 0, B_ = 1 << 1, C_ = 1 << 2, D_ = 1 << 3, E_ = 1 << 4, F_ = 1 <
 const uint16_t LCD_ORDER[14] = { F_, E_, K_, H_, G1, D_, A_, I_, M_, J_, G2, 0, B_, C_ };
 // barra de volume: arco menor (D138..D143) e depois o arco maior (D130..D136) = 13 niveis
 const uint8_t LCD_BAR[13] = { 138, 139, 140, 141, 142, 143, 130, 131, 132, 133, 134, 135, 136 };
+const uint8_t LCD_LOUD = 123, LCD_EQ = 137, LCD_MONO = 156;   // icones (numero D do LCD_MAPA.md)
+// digito pequeno: bit D de cada segmento a..g (0 = sem segmento)
+const uint8_t SMALL_SEG[7] = { 16, 31, 61, 103, 106, 118, 46 };   // d e f deduzidos pelos grupos 13 e 15
+int micLevel = 0;                   // 0..13, mandado pelo PC ("M:n")
+unsigned long micAt = 0;
+char outName[9] = "";               // saida de som que acabou de ligar ("O:NOME")
+unsigned long outUntil = 0;
+uint8_t lcdSentBuf[LCD_BYTES];
+
+void lcdBit(int d) { if (d > 0) { int b = d - 1; lcdBuf[b / 8] |= 0x80 >> (b % 8); } }
 
 uint16_t glyph(char c) {
   switch (c) {
@@ -169,13 +209,14 @@ void lcdSend() {
   digitalWrite(LCD_CE, LOW);
 }
 
-// Monta o texto do canal e so manda pra tela se mudou (cada envio leva ~2 ms);
+// Monta a tela inteira e so manda se mudou (cada envio leva ~2 ms);
 // a cada 2 s reenvia mesmo assim, caso a tela tenha piscado por mau contato.
 void updateLcd() {
   Channel &c = channels[current];
   char t[9];
   int len = strlen(song);
-  if (len > 0 && (long)(millis() - lcdChannelUntil) >= 0) {
+  if ((long)(millis() - outUntil) < 0) snprintf(t, sizeof(t), "%-8s", outName);
+  else if (len > 0 && (long)(millis() - lcdChannelUntil) >= 0) {
     if (len <= 8) snprintf(t, sizeof(t), "%-8s", song);
     else {                                         // corre: "MUSICA LONGA   MUSICA..."
       if (millis() - scrollAt >= SCROLL_MS) { scrollAt = millis(); scrollPos = (scrollPos + 1) % (len + 3); }
@@ -185,18 +226,27 @@ void updateLcd() {
   }
   else if (c.muted) snprintf(t, sizeof(t), "%-6s--", c.name);
   else              snprintf(t, sizeof(t), "%-6s%2d", c.name, toPercent(c.value));
-  if (strcmp(t, lcdText) == 0 && millis() - lcdSentAt < 2000) return;
-  strcpy(lcdText, t);
-  lcdSentAt = millis();
+
   memset(lcdBuf, 0, LCD_BYTES);
   for (int n = 0; n < 8; n++) {
     uint16_t g = glyph(t[n]);
     for (int k = 0; k < 14; k++)
-      if (g & LCD_ORDER[k]) { int b = 1 + 15 * n + k; lcdBuf[b / 8] |= 0x80 >> (b % 8); }
+      if (g & LCD_ORDER[k]) lcdBit(2 + 15 * n + k);
   }
-  // a barra sempre mostra o volume do canal escolhido (mudo = vazia); acompanha o numero da tela
-  int bars = c.muted ? 0 : ((long)c.value * 13 + 511) / 1023;
-  for (int i = 0; i < bars; i++) { int b = LCD_BAR[i] - 1; lcdBuf[b / 8] |= 0x80 >> (b % 8); }
+  // falando no microfone: a barra mostra a voz (e acende o equalizador); calado: o volume do canal
+  bool talking = micLevel > 0 && millis() - micAt < MIC_TIMEOUT_MS;
+  int bars = talking ? micLevel : c.muted ? 0 : ((long)c.value * 13 + 511) / 1023;
+  for (int i = 0; i < bars; i++) lcdBit(LCD_BAR[i]);
+  if (talking) lcdBit(LCD_EQ);
+  if (c.muted) lcdBit(LCD_MONO);
+  else if (toPercent(c.value) >= LOUD_PERCENT) lcdBit(LCD_LOUD);
+  // digito pequeno = numero do canal (1, 2, 3)
+  uint8_t d = DIGITS[current + 1];
+  for (int i = 0; i < 7; i++) if (d & (1 << i)) lcdBit(SMALL_SEG[i]);
+
+  if (memcmp(lcdBuf, lcdSentBuf, LCD_BYTES) == 0 && millis() - lcdSentAt < 2000) return;
+  memcpy(lcdSentBuf, lcdBuf, LCD_BYTES);
+  lcdSentAt = millis();
   lcdSend();
 }
 
@@ -217,10 +267,14 @@ void encoderIsr() {
   lastAB = ab;
 }
 
+unsigned long lastDetentAt = 0;
+
 void changeVolume(int dir) {
   Channel &c = channels[current];
   c.muted = false;   // girar desmuta
-  c.value = constrain(c.value + dir * VOLUME_STEP, 0, 1023);
+  int step = millis() - lastDetentAt < ACCEL_MS ? VOLUME_STEP * ACCEL_FACTOR : VOLUME_STEP;
+  lastDetentAt = millis();
+  c.value = constrain(c.value + dir * step, 0, 1023);
   lcdChannelUntil = millis() + LCD_CHANNEL_MS;
 }
 
@@ -248,8 +302,20 @@ int btnStable = -1, btnLastRead = -1;
 unsigned long btnChangedAt = 0, btnDownAt = 0, lastPlayTapAt = 0;
 bool longFired = false, playTapPending = false;
 
+int lastChanTap = -1;
+unsigned long lastChanTapAt = 0;
+int volumeBeforeMax[NUM_CHANNELS] = { 512, 512, 512 };
+
 void pressed(int b, unsigned long now) {
   if (b <= BTN_DC) {                       // canal: escolhe
+    // 2 toques no mesmo canal: vai pra 100%; de novo: volta pro valor de antes
+    if (b == lastChanTap && now - lastChanTapAt < DOUBLE_TAP_MS) {
+      Channel &c = channels[b];
+      c.muted = false;
+      if (c.value < 1023) { volumeBeforeMax[b] = c.value; c.value = 1023; }
+      else c.value = volumeBeforeMax[b];
+      lastChanTap = -1;                    // o terceiro toque comeca de novo
+    } else { lastChanTap = b; lastChanTapAt = now; }
     current = b;
     acc = 0;
     lcdChannelUntil = now + LCD_CHANNEL_MS;
@@ -266,6 +332,9 @@ void held(int b, unsigned long now) {
   if (b <= BTN_DC) {                       // segurou canal = mute
     channels[b].muted = !channels[b].muted;
     lcdChannelUntil = now + LCD_CHANNEL_MS;
+  } else if (b == BTN_CLOCK) {             // segurou relogio = fone <-> caixa (o deej_mesa troca no Voicemeeter)
+    clockMode = !clockMode;                // desfaz a troca do relogio que o toque fez
+    Serial.println(F("K:OUT"));
   } else if (b == BTN_PLAY) {              // segurou play = proxima
     playTapPending = false;
     Serial.println(F("K:NEXT"));
@@ -312,6 +381,8 @@ void readSerial() {
         int hh = atoi(rx + 2) / 100, mm = atoi(rx + 2) % 100;
         if (hh < 24 && mm < 60) { clockMin = hh * 60 + mm; clockAt = millis(); }
       }
+      if (rx[0] == 'M' && rx[1] == ':') { micLevel = constrain(atoi(rx + 2), 0, 13); micAt = millis(); }
+      if (rx[0] == 'O' && rx[1] == ':') { strncpy(outName, rx + 2, 8); outName[8] = 0; outUntil = millis() + LCD_CHANNEL_MS; }
       rxLen = 0;
     } else if (ch != '\r' && rxLen < 64) rx[rxLen++] = ch;
   }
@@ -359,6 +430,7 @@ void setup() {
 
   pinMode(LCD_CE, OUTPUT); pinMode(LCD_CLK, OUTPUT); pinMode(LCD_DAT, OUTPUT);
   digitalWrite(LCD_CE, LOW); digitalWrite(LCD_CLK, LOW);
+  pinMode(BACKLIGHT_PIN, OUTPUT);
 
   lastAB = readAB();
   attachInterrupt(digitalPinToInterrupt(ENC_A), encoderIsr, CHANGE);

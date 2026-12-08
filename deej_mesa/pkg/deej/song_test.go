@@ -14,3 +14,12 @@ func TestCleanSongText(t *testing.T) {
 		}
 	}
 }
+
+func TestMicBars(t *testing.T) {
+	cases := map[float32]int{0: 0, 0.01: 0, 0.25: 7, 1: 13, 2: 13}
+	for in, want := range cases {
+		if got := micBars(in); got != want {
+			t.Errorf("micBars(%v) = %d, want %d", in, got, want)
+		}
+	}
+}

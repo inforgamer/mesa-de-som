@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jacobsa/go-serial/serial"
@@ -33,6 +34,9 @@ type SerialIO struct {
 	currentSliderPercentValues []float32
 
 	sliderMoveConsumers []chan SliderMoveEvent
+
+	// MESA DE SOM: musica, hora, mic e saida sao escritos por goroutines diferentes
+	writeMu sync.Mutex
 }
 
 // SliderMoveEvent represents a single slider move captured by deej
@@ -115,6 +119,7 @@ func (sio *SerialIO) Start() error {
 
 	done := make(chan struct{})
 	go sio.sendSongs(namedLogger, sio.conn, done)
+	go sio.sendMic(namedLogger, sio.conn, done)
 
 	// read lines or await a stop
 	go func() {
@@ -176,7 +181,7 @@ func (sio *SerialIO) sendSongs(logger *zap.SugaredLogger, conn io.ReadWriteClose
 		}
 
 		// hora pro display de 7 segmentos (a mesa so mostra quando o botao do relogio esta ligado)
-		if _, err := conn.Write([]byte("H:" + time.Now().Format("1504") + "\n")); err != nil {
+		if err := sio.send(conn, "H:"+time.Now().Format("1504")+"\n"); err != nil {
 			logger.Debugw("Failed to send time", "error", err)
 		}
 
@@ -185,7 +190,7 @@ func (sio *SerialIO) sendSongs(logger *zap.SugaredLogger, conn io.ReadWriteClose
 		if song == last && ticks%5 != 0 {
 			continue
 		}
-		if _, err := conn.Write([]byte("T:" + song + "\n")); err != nil {
+		if err := sio.send(conn, "T:"+song+"\n"); err != nil {
 			logger.Debugw("Failed to send song", "error", err)
 			continue
 		}
@@ -194,6 +199,14 @@ func (sio *SerialIO) sendSongs(logger *zap.SugaredLogger, conn io.ReadWriteClose
 		}
 		last = song
 	}
+}
+
+// send escreve uma linha inteira de cada vez (sem misturar com outra goroutine)
+func (sio *SerialIO) send(conn io.ReadWriteCloser, line string) error {
+	sio.writeMu.Lock()
+	defer sio.writeMu.Unlock()
+	_, err := conn.Write([]byte(line))
+	return err
 }
 
 // Stop signals us to shut down our serial connection, if one is active
@@ -301,6 +314,18 @@ func (sio *SerialIO) handleLine(logger *zap.SugaredLogger, line string) {
 	// MESA DE SOM: "K:PLAY" etc. = botao de midia da mesa
 	if strings.HasPrefix(line, "K:") {
 		key := strings.TrimSpace(strings.TrimPrefix(line, "K:"))
+		if key == "OUT" { // segurou o relogio: fone <-> caixa no Voicemeeter
+			name, err := toggleOutput()
+			if err != nil {
+				logger.Warnw("Failed to toggle output", "error", err)
+				name = "ERRO"
+			}
+			logger.Infow("Output", "name", name)
+			if conn := sio.conn; conn != nil {
+				sio.send(conn, "O:"+name+"\n")
+			}
+			return
+		}
 		if pressMediaKey(key) {
 			logger.Infow("Media key", "key", key)
 		}
