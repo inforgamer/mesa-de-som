@@ -351,7 +351,7 @@ void setup() {
   pinMode(ENC_B, INPUT_PULLUP);
   for (int s = 0; s < 7; s++) { pinMode(SEG[s], OUTPUT); digitalWrite(SEG[s], LOW); }
   for (int d = 0; d < 2; d++) { pinMode(DIG[d], OUTPUT); digitalWrite(DIG[d], HIGH); }
-  pinMode(BTN_PIN, INPUT);   // a puxada e o resistor de 600 ohm da escada
+  pinMode(BTN_PIN, INPUT_PULLUP);  // puxada externa de 600 ohm + interna: fio solto le "nenhum botao", nao lixo
 
   loadVolumes();
 
