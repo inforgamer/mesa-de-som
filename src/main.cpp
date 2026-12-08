@@ -8,7 +8,7 @@
 //  SEGURA o botao .... muta / desmuta aquele canal
 //  GIRA .............. muda o volume do canal escolhido
 //  RELOGIO ........... display alterna entre volume Geral e hora
-//  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima
+//  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima (desligado: PLAY_ENABLED)
 //
 //  Display de 7 segmentos: volume Geral (00..99, "--" mudo) ou a hora: HH, depois MM, depois apaga.
 //  Tela LCD: canal e volume (ex: "SPOT  45") + barra; parada por 3 s, mostra a musica correndo.
@@ -34,6 +34,7 @@ const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
 const unsigned long CLOCK_STEP_MS = 1500;  // relogio: HH por 1,5 s, MM por 1,5 s, apagado 0,4 s
 const unsigned long CLOCK_GAP_MS = 400;
 const unsigned long DOUBLE_TAP_MS = 350;   // play: segundo toque dentro disso = musica anterior
+const bool PLAY_ENABLED = false;           // botao play desligado por enquanto (sem botao na 5a posicao da escada)
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
 const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 
@@ -237,7 +238,7 @@ void updateEncoder() {
 // Qual botao a escada esta mostrando: -1 = nenhum. So um por vez (o de menor leitura ganha).
 int readButton() {
   int v = analogRead(BTN_PIN);
-  for (int i = 0; i < NUM_BUTTONS; i++) if (v < BTN_LIMITS[i]) return i;
+  for (int i = 0; i < NUM_BUTTONS; i++) if (v < BTN_LIMITS[i]) return (i == BTN_PLAY && !PLAY_ENABLED) ? -1 : i;
   return -1;
 }
 

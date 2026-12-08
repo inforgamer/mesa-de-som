@@ -15,7 +15,7 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e cinco bot�
 | 2 | Spotify | `SP` | volume do `spotify.exe` |
 | 3 | Discord | `dc` | volume do `discord.exe` |
 | 4 | Relógio | — | troca o display entre volume Geral e hora |
-| 5 | Play | — | 1 toque = play/pause, 2 toques = música anterior, segurar = próxima (tecla de mídia do Windows) |
+| 5 | Play (desligado por enquanto: `PLAY_ENABLED`) | — | 1 toque = play/pause, 2 toques = música anterior, segurar = próxima (tecla de mídia do Windows) |
 
 - Aperte um botão para escolher o canal. A tela LCD mostra o nome e o volume, com uma barra em arco.
 - O display de 7 segmentos mostra o volume Geral, de 00 a 99. Com o botão do relógio, mostra a hora: primeiro a hora, depois os minutos, depois apaga um instante.
