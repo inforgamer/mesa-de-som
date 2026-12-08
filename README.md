@@ -49,7 +49,7 @@ As ligações estão em [GUIA_UNO.md](GUIA_UNO.md) (encoder) e [GUIA_V3.md](GUIA
 Reaproveita a tela do painel frontal de um MP3 de carro. A placa é a RM0833-2 e o chip que controla a tela é o CD75823B, compatível com o LC75823. São 8 caracteres alfanuméricos, um dígito pequeno e vários ícones.
 
 - **Protocolo:** CCB (endereço `0x82` + 20 bytes).
-- **Sinais:** CE -> A5, CLK -> 13, DAT -> 4.
+- **Sinais na mesa:** CE -> A1, CLK -> 13, DAT -> 4 (nos testes o CE ficava no A5, que agora volta pro display).
 - **Alimentação:** C+5V, INH e LED+ -> 5V.
 - **Mapa completo:** [LCD_MAPA.md](LCD_MAPA.md). Cada caractere ocupa 15 bits, começando no bit `2 + 15n`.
 - **Testes:** em [`testes_lcd/`](testes_lcd) estão o mapa da tela, por grupos e bit a bit, e um texto com fonte de 14 segmentos.

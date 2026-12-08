@@ -7,6 +7,8 @@
 //  SEGURA o botao .... muta / desmuta aquele canal (display mostra "--")
 //  GIRA .............. muda o volume do canal escolhido (display mostra 00..99)
 //
+//  A tela LCD do MP3 de carro (CD75823B) mostra o nome do canal e o volume (ex: "SPOT  45")
+//
 //  Manda os valores pela USB no formato do deej:  512|512|512|1023
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
@@ -30,6 +32,8 @@ const int ENC_B = 3;
 const int SEG[7] = { 5, 6, 7, 8, 9, 10, 11 };
 // perna COMUM (catodo) de cada digito: LOW = digito ligado
 const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
+// tela LCD do MP3 (C+5V, INH e LED+ no 5V). Mapa em LCD_MAPA.md
+const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
 
 // ---------------- CANAIS ----------------
 // A ordem aqui = a ordem do slider_mapping no config.yaml
@@ -37,15 +41,16 @@ const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
 struct Channel {
   int btn;            // pino do botao (botao -> pino e GND)
   uint8_t label[2];   // nome no display
+  const char *name;   // nome na tela LCD (ate 5 letras)
   int value;          // 0..1023
   bool muted;
 };
 
 Channel channels[] = {
-  { 12, { 0x7D, 0x79 },  512, false },   // 0 Geral   "GE"  (G com o tracinho do meio, igual a um 6) (o furo 4 do Uno nao fazia contato)
-  { A0, { 0x6D, 0x73 },  512, false },   // 1 Spotify "SP"
-  { A3, { 0x5E, 0x58 },  512, false },   // 2 Discord "dc"  (o furo A1 do Uno nao fazia contato)
-  { A2, { 0x30, 0x54 }, 1023, false },   // 3 Mic     "In"  (comeca no 100%)
+  { 12, { 0x7D, 0x79 }, "GERAL",  512, false },   // 0 Geral   "GE"  (G com o tracinho do meio, igual a um 6) (o furo 4 do Uno nao fazia contato)
+  { A0, { 0x6D, 0x73 }, "SPOT",   512, false },   // 1 Spotify "SP"
+  { A3, { 0x5E, 0x58 }, "DISC",   512, false },   // 2 Discord "dc"  (o furo A1 do Uno nao fazia contato)
+  { A2, { 0x30, 0x54 }, "MIC",   1023, false },   // 3 Mic     "In"  (comeca no 100%)
 };
 const int NUM_CHANNELS = sizeof(channels) / sizeof(channels[0]);
 int current = 0;
@@ -80,13 +85,86 @@ void refreshDisplay() {
   digitalWrite(SEG[seg], HIGH);
 }
 
+// ---------------- TELA LCD (CD75823B, protocolo CCB) ----------------
+// Caractere n (0..7) comeca no bit D(2 + 15n); dentro dele, na ordem de envio:
+// F E K H G1 D A I/L M J G2 (icone) B C (digito pequeno). I e L sao o mesmo segmento.
+const uint8_t LCD_ADDR = 0x82;
+const int LCD_BYTES = 20;
+uint8_t lcdBuf[LCD_BYTES];
+char lcdText[9] = "";
+unsigned long lcdSentAt = 0;
+
+enum { A_ = 1 << 0, B_ = 1 << 1, C_ = 1 << 2, D_ = 1 << 3, E_ = 1 << 4, F_ = 1 << 5, G1 = 1 << 6, G2 = 1 << 7,
+       H_ = 1 << 8, I_ = 1 << 9, J_ = 1 << 10, K_ = 1 << 11, M_ = 1 << 12 };
+const uint16_t LCD_ORDER[14] = { F_, E_, K_, H_, G1, D_, A_, I_, M_, J_, G2, 0, B_, C_ };
+
+uint16_t glyph(char c) {
+  switch (c) {
+    case '0': return A_|B_|C_|D_|E_|F_|J_|K_;   case '1': return B_|C_|J_;
+    case '2': return A_|B_|G1|G2|E_|D_;         case '3': return A_|B_|C_|D_|G1|G2;
+    case '4': return F_|G1|G2|B_|C_;            case '5': return A_|F_|G1|G2|C_|D_;
+    case '6': return A_|F_|E_|D_|C_|G1|G2;      case '7': return A_|B_|C_;
+    case '8': return A_|B_|C_|D_|E_|F_|G1|G2;   case '9': return A_|B_|C_|D_|F_|G1|G2;
+    case 'A': return A_|B_|C_|E_|F_|G1|G2;      case 'B': return A_|B_|C_|D_|G2|I_;
+    case 'C': return A_|D_|E_|F_;               case 'D': return A_|B_|C_|D_|I_;
+    case 'E': return A_|D_|E_|F_|G1;            case 'F': return A_|E_|F_|G1;
+    case 'G': return A_|C_|D_|E_|F_|G2;         case 'H': return B_|C_|E_|F_|G1|G2;
+    case 'I': return A_|D_|I_;                  case 'J': return B_|C_|D_|E_;
+    case 'K': return E_|F_|G1|J_|M_;            case 'L': return D_|E_|F_;
+    case 'M': return B_|C_|E_|F_|H_|J_;         case 'N': return B_|C_|E_|F_|H_|M_;
+    case 'O': return A_|B_|C_|D_|E_|F_;         case 'P': return A_|B_|E_|F_|G1|G2;
+    case 'Q': return A_|B_|C_|D_|E_|F_|M_;      case 'R': return A_|B_|E_|F_|G1|G2|M_;
+    case 'S': return A_|F_|G1|G2|C_|D_;         case 'T': return A_|I_;
+    case 'U': return B_|C_|D_|E_|F_;            case 'V': return E_|F_|K_|J_;
+    case 'W': return B_|C_|E_|F_|K_|M_;         case 'X': return H_|J_|K_|M_;
+    case 'Y': return B_|F_|G1|G2|C_|D_;         case 'Z': return A_|J_|K_|D_;
+    case '-': return G1|G2;
+    default:  return 0;
+  }
+}
+
+void lcdSend() {
+  digitalWrite(LCD_CE, LOW);
+  shiftOut(LCD_DAT, LCD_CLK, MSBFIRST, LCD_ADDR);
+  digitalWrite(LCD_CE, HIGH);
+  for (int i = 0; i < LCD_BYTES; i++) shiftOut(LCD_DAT, LCD_CLK, MSBFIRST, lcdBuf[i]);
+  digitalWrite(LCD_CE, LOW);
+}
+
+// Monta o texto do canal e so manda pra tela se mudou (cada envio leva ~2 ms);
+// a cada 2 s reenvia mesmo assim, caso a tela tenha piscado por mau contato.
+void updateLcd() {
+  Channel &c = channels[current];
+  char t[9];
+  if (c.muted) snprintf(t, sizeof(t), "%-6s--", c.name);
+  else         snprintf(t, sizeof(t), "%-6s%2d", c.name, toPercent(c.value));
+  if (strcmp(t, lcdText) == 0 && millis() - lcdSentAt < 2000) return;
+  strcpy(lcdText, t);
+  lcdSentAt = millis();
+  memset(lcdBuf, 0, LCD_BYTES);
+  for (int n = 0; n < 8; n++) {
+    uint16_t g = glyph(t[n]);
+    for (int k = 0; k < 14; k++)
+      if (g & LCD_ORDER[k]) { int b = 1 + 15 * n + k; lcdBuf[b / 8] |= 0x80 >> (b % 8); }
+  }
+  lcdSend();
+}
+
 // ---------------- ENCODER ----------------
+// Lido por interrupcao: assim o envio da tela LCD (~2 ms) nao perde cliques.
 const int8_t QDEC[16] = { 0, -1, 1, 0,  1, 0, 0, -1,  -1, 0, 0, 1,  0, 1, -1, 0 };
-uint8_t lastAB = 0;
+volatile uint8_t lastAB = 0;
+volatile int encSteps = 0;
 int acc = 0;
 
 uint8_t readAB() {
   return (digitalRead(ENC_A) << 1) | digitalRead(ENC_B);
+}
+
+void encoderIsr() {
+  uint8_t ab = readAB();
+  encSteps += QDEC[(lastAB << 2) | ab];
+  lastAB = ab;
 }
 
 void changeVolume(int dir) {
@@ -97,19 +175,15 @@ void changeVolume(int dir) {
 }
 
 void updateEncoder() {
-  uint8_t ab = readAB();
-  if (ab == lastAB) return;
-  int d = QDEC[(lastAB << 2) | ab];
-  lastAB = ab;
+  noInterrupts();
+  int d = encSteps;
+  encSteps = 0;
+  interrupts();
+  if (d == 0) return;
   if (INVERT_ENCODER) d = -d;
   acc += d;
-  if (acc >= STEPS_PER_DETENT) {
-    acc -= STEPS_PER_DETENT;
-    changeVolume(+1);
-  } else if (acc <= -STEPS_PER_DETENT) {
-    acc += STEPS_PER_DETENT;
-    changeVolume(-1);
-  }
+  while (acc >= STEPS_PER_DETENT)  { acc -= STEPS_PER_DETENT; changeVolume(+1); }
+  while (acc <= -STEPS_PER_DETENT) { acc += STEPS_PER_DETENT; changeVolume(-1); }
 }
 
 // ---------------- BOTOES ----------------
@@ -164,7 +238,12 @@ void setup() {
     btnStable[i] = btnLastRead[i] = HIGH;
   }
 
+  pinMode(LCD_CE, OUTPUT); pinMode(LCD_CLK, OUTPUT); pinMode(LCD_DAT, OUTPUT);
+  digitalWrite(LCD_CE, LOW); digitalWrite(LCD_CLK, LOW);
+
   lastAB = readAB();
+  attachInterrupt(digitalPinToInterrupt(ENC_A), encoderIsr, CHANGE);
+  attachInterrupt(digitalPinToInterrupt(ENC_B), encoderIsr, CHANGE);
   labelUntil = millis() + LABEL_MS;   // ao ligar mostra "GE"
 }
 
@@ -173,6 +252,7 @@ void loop() {
   updateButtons();
   updateShown();
   refreshDisplay();
+  updateLcd();
 
   if (millis() - lastCheck >= SEND_INTERVAL_MS) {
     lastCheck = millis();
