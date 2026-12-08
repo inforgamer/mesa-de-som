@@ -78,10 +78,21 @@ Se mudar a ordem dos botões na protoboard, mude `BTN_AT` em `src/main.cpp`.
 | GND | GND |
 
 ## Como usar
-- **Aperta** Geral, Spotify ou Discord: escolhe o canal. A tela LCD mostra o nome, o volume e a barra.
-- **Gira**: muda o volume do canal escolhido.
-- **Segura** o botão (0,6 s): muta ou desmuta aquele canal.
-- **Aperta** Relógio: o display alterna entre o volume Geral e a hora (hora, minutos, apagão).
+- **Aperta** Geral, Spotify ou Discord: escolhe o canal. A tela LCD mostra o nome e o volume por 3 s; o dígito pequeno mostra o número do canal.
+- **Gira**: muda o volume do canal escolhido. Girando rápido, pula 3 vezes mais.
+- **Segura** o botão do canal (0,6 s): muta ou desmuta. Ícone `MONO` = mudo, `LOUD` = 80% ou mais.
+- **2 toques** no canal: volume a 100%; mais 2 toques voltam ao valor de antes.
+- **Segura** Relógio: modo de troca de saída. Cada toque curto gira `A1 E A2` → `SAIDA A1` → `SAIDA A2` no Voicemeeter. Segure 3 s ou fique 5 s parado para sair.
+- **Display de 7 segmentos**: só a hora (hora, minutos, apagão).
+- **Barra em arco**: VU do som que está tocando no PC.
+
+### Luz da tela (opcional, ainda não montada)
+O firmware já liga a luz da tela pelo **pino 12**, mais fraca das 22h às 7h. Precisa de um transistor NPN entre o 5V e o LED+ da tela:
+- **coletor** no 5V;
+- **base** no pino 12, com um resistor de 300 Ω;
+- **emissor** no LED+ da tela (tire o LED+ do 5V).
+
+Confira as pernas pelo código escrito no transistor antes de ligar.
 
 ## Se der errado
 - Um número aparece "torto": dois fios de segmento estão trocados. Compare com a tabela.
@@ -91,4 +102,5 @@ Se mudar a ordem dos botões na protoboard, mude `BTN_AT` em `src/main.cpp`.
 - Um botão não faz nada: a perna dele não está na fileira certa. Use a diagonal.
 - Tela com coisas aleatórias: CLK (13) e DAT (4) trocados ou com mau contato.
 - Tela com animação estranha ou apagando: 5V ou GND da tela solto.
+- Texto da tela travando ou display piscando: a tela estava sendo reenviada demais; o firmware atual monta no máximo a cada 40 ms.
 - Brilho fraco: é de propósito. O código acende 1 segmento por vez para não passar do limite do Uno com 300 Ω.
