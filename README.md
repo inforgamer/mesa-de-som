@@ -36,7 +36,7 @@ encoder + botões -> Arduino Uno --USB "v0|v1|v2|v3"--> deej_mesa -> volume de c
   - manda a música do Spotify (título da janela) pela mesma USB: `T:ARTISTA - MUSICA`;
   - porta ocupada ou mesa desligada: avisa uma vez e continua tentando, em vez de fechar;
   - reconecta sozinho se a USB cair.
-  - Compilar: `go build -o ../deej_mesa.exe -ldflags "-H=windowsgui -s -w -X main.buildType=release" ./pkg/deej/cmd` dentro de `deej_mesa/`.
+  - Compilar: `go build -o ../deej_mesa.exe -ldflags "-H=windowsgui -X main.buildType=release" ./pkg/deej/cmd` dentro de `deej_mesa/`. (sem `-s -w`: com eles o Windows Defender apagou o exe como falso positivo)
 - **[`config.yaml`](config.yaml):** configuração do deej (canais, porta COM).
 - **[`ponte_voicemeeter.ps1`](ponte_voicemeeter.ps1):** o Voicemeeter ignora o volume do Windows. Esta ponte lê o volume geral do Windows e copia para o fader `Strip[3]` pela `VoicemeeterRemote64.dll`. 0% vira -60 dB e 100% vira 0 dB; acima de 0 dB distorcia.
 - **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o `deej_mesa.exe` e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
