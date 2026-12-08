@@ -1,7 +1,6 @@
 package deej
 
-// MESA DE SOM: segurar o botao do relogio troca a saida (fone <-> caixa) no Voicemeeter:
-// troca as saidas A1 e A2 da entrada "Voicemeeter Input" (Strip[3]) e da AUX (Strip[4]).
+// MESA DE SOM: segurar o botao do relogio troca a saida (fone / caixa) no Voicemeeter.
 
 import (
 	"errors"
@@ -15,7 +14,6 @@ var (
 	vmLogin    = vmDLL.NewProc("VBVMR_Login")
 	vmDirty    = vmDLL.NewProc("VBVMR_IsParametersDirty")
 	vmGetFloat = vmDLL.NewProc("VBVMR_GetParameterFloat")
-	vmGetStr   = vmDLL.NewProc("VBVMR_GetParameterStringW")
 	vmSet      = vmDLL.NewProc("VBVMR_SetParameters")
 	vmLoggedIn bool
 )
@@ -30,16 +28,8 @@ func vmFloat(name string) int {
 	return 0
 }
 
-func vmString(name string) string {
-	buf := make([]uint16, 512)
-	p, _ := syscall.BytePtrFromString(name)
-	if r, _, _ := vmGetStr.Call(uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(&buf[0]))); r != 0 {
-		return ""
-	}
-	return syscall.UTF16ToString(buf)
-}
-
-// toggleOutput troca A1 <-> A2 e devolve o nome da saida que ficou ligada
+// toggleOutput gira as saidas da entrada "Voicemeeter Input" (Strip[3]):
+// A1+A2 -> so A1 -> so A2 -> A1+A2. Devolve o texto pra tela (ate 8 letras).
 func toggleOutput() (string, error) {
 	if err := vmDLL.Load(); err != nil {
 		return "", fmt.Errorf("voicemeeter dll: %w", err)
@@ -51,19 +41,10 @@ func toggleOutput() (string, error) {
 		vmLoggedIn = true
 	}
 	vmDirty.Call() // atualiza os valores antes de ler
-	a1, a2 := vmFloat("Strip[3].A1"), vmFloat("Strip[3].A2")
-	x1, x2 := vmFloat("Strip[4].A1"), vmFloat("Strip[4].A2")
-	script := fmt.Sprintf("Strip[3].A1=%d;Strip[3].A2=%d;Strip[4].A1=%d;Strip[4].A2=%d;", a2, a1, x2, x1)
-	p, _ := syscall.BytePtrFromString(script)
+	a1, a2 := nextOutput(vmFloat("Strip[3].A1"), vmFloat("Strip[3].A2"))
+	p, _ := syscall.BytePtrFromString(fmt.Sprintf("Strip[3].A1=%d;Strip[3].A2=%d;", a1, a2))
 	if r, _, _ := vmSet.Call(uintptr(unsafe.Pointer(p))); r != 0 {
 		return "", fmt.Errorf("VBVMR_SetParameters = %d", int32(r))
 	}
-	bus, label := 1, "A2"
-	if a2 == 1 { // A2 estava ligada: agora e a A1
-		bus, label = 0, "A1"
-	}
-	if name := cleanSongText(vmString(fmt.Sprintf("Bus[%d].device.name", bus))); name != "" {
-		return name, nil
-	}
-	return label, nil
+	return outputLabel(a1, a2), nil
 }

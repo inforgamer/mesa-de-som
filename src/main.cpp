@@ -9,14 +9,13 @@
 //  GIRA .............. muda o volume do canal escolhido
 //  2 TOQUES no canal . volume vai pra 100%; 2 toques de novo: volta pro valor de antes
 //  GIRA RAPIDO ....... pula 3x mais
-//  RELOGIO ........... display alterna entre volume Geral e hora
-//  SEGURA RELOGIO .... troca a saida fone <-> caixa no Voicemeeter (a tela mostra o nome da saida)
+//  SEGURA RELOGIO .... troca a saida no Voicemeeter: A1+A2 -> A1 -> A2 (a tela mostra qual)
 //  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima (desligado: PLAY_ENABLED)
 //
-//  Display de 7 segmentos: volume Geral (00..99, "--" mudo) ou a hora: HH, depois MM, depois apaga.
-//  Tela LCD: canal e volume (ex: "SPOT  45") + barra; parada por 3 s, mostra a musica correndo.
-//            Digito pequeno = numero do canal. MONO = mudo, LOUD = 80%+.
-//            Falando no microfone: a barra mostra a voz e o equalizador acende.
+//  Display de 7 segmentos: so a hora: HH, depois MM, depois apaga.
+//  Tela LCD: mexeu, mostra canal e volume (ex: "SPOT  45") por 3 s; depois a musica correndo.
+//            Digito pequeno = numero do canal. MONO = mudo, LOUD = 80%+ (so junto com o volume).
+//            A barra em arco e so do microfone: mexe com a voz e o equalizador acende.
 //  Luz da tela: transistor no pino 12, mais fraca a noite (22h..7h).
 //
 //  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
@@ -38,7 +37,7 @@ const int  VOLUME_STEP = 41;            // quanto cada clique muda (41 = ~4%)
 const bool INVERT_ENCODER = true;       // medido: girar pra direita dava passos negativos
 const unsigned long SEND_INTERVAL_MS = 20;     // checa mudancas a cada 20 ms
 const unsigned long KEEPALIVE_MS = 20;         // o deej para de ler se a USB fica sem dados: manda sempre (o LED TX pisca, tampe com fita)
-const unsigned long DEBOUNCE_MS = 30;
+const unsigned long DEBOUNCE_MS = 50;      // 30 deixava um toque com mau contato virar "2 toques" (100%)
 const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
 const unsigned long CLOCK_STEP_MS = 1500;  // relogio: HH por 1,5 s, MM por 1,5 s, apagado 0,4 s
 const unsigned long CLOCK_GAP_MS = 400;
@@ -49,7 +48,8 @@ const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 const unsigned long ACCEL_MS = 60;         // cliques mais juntos que isso = girando rapido: pula 3x
 const int  ACCEL_FACTOR = 3;
 const int  LOUD_PERCENT = 80;              // icone LOUD acende a partir daqui
-const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: a barra volta a ser o volume
+const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: o mic esta calado
+const unsigned long MIC_DECAY_MS = 80;     // a barra do mic desce 1 pedaco a cada 80 ms
 const int  BACKLIGHT_DAY = 7, BACKLIGHT_NIGHT = 2;   // brilho da luz da tela, 0..7
 const int  NIGHT_FROM_H = 22, NIGHT_TO_H = 7;        // noite: das 22h as 7h
 
@@ -93,8 +93,6 @@ int current = 0;
 const uint8_t DIGITS[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
 const uint8_t DASH = 0x40;
 uint8_t shown[2] = { 0, 0 };
-bool clockMode = false;
-unsigned long clockModeAt = 0;     // o ciclo do relogio comeca quando liga, sempre pela hora
 int clockMin = -1;                 // minutos do dia (0..1439) que o PC mandou; -1 = ainda nao chegou
 unsigned long clockAt = 0;         // millis() quando chegou
 
@@ -115,19 +113,14 @@ int backlightLevel() {
 
 void showNumber(int n) { shown[0] = DIGITS[n / 10]; shown[1] = DIGITS[n % 10]; }
 
+// o display mostra so a hora: HH, depois MM, depois apaga um instante (o volume fica na tela LCD)
 void updateShown() {
-  if (clockMode) {
-    int m = nowMinutes();
-    if (m < 0) { shown[0] = shown[1] = DASH; return; }
-    unsigned long t = (millis() - clockModeAt) % (2 * CLOCK_STEP_MS + CLOCK_GAP_MS);
-    if (t < CLOCK_STEP_MS) showNumber(m / 60);
-    else if (t < 2 * CLOCK_STEP_MS) showNumber(m % 60);
-    else shown[0] = shown[1] = 0;   // apagado: marca o comeco da proxima hora
-    return;
-  }
-  Channel &g = channels[0];         // o display mostra sempre o Geral; o canal escolhido fica na tela LCD
-  if (g.muted) shown[0] = shown[1] = DASH;
-  else showNumber(toPercent(g.value));
+  int m = nowMinutes();
+  if (m < 0) { shown[0] = shown[1] = DASH; return; }
+  unsigned long t = millis() % (2 * CLOCK_STEP_MS + CLOCK_GAP_MS);
+  if (t < CLOCK_STEP_MS) showNumber(m / 60);
+  else if (t < 2 * CLOCK_STEP_MS) showNumber(m % 60);
+  else shown[0] = shown[1] = 0;   // apagado: marca o comeco da proxima hora
 }
 
 // Acende UM segmento por vez (nos 2 digitos juntos), bem rapido.
@@ -168,6 +161,8 @@ const uint8_t LCD_LOUD = 123, LCD_EQ = 137, LCD_MONO = 156;   // icones (numero 
 const uint8_t SMALL_SEG[7] = { 16, 31, 61, 103, 106, 118, 46 };   // d e f deduzidos pelos grupos 13 e 15
 int micLevel = 0;                   // 0..13, mandado pelo PC ("M:n")
 unsigned long micAt = 0;
+int micShown = 0;                   // o que a barra mostra (desce devagar)
+unsigned long micDecayAt = 0;
 char outName[9] = "";               // saida de som que acabou de ligar ("O:NOME")
 unsigned long outUntil = 0;
 uint8_t lcdSentBuf[LCD_BYTES];
@@ -226,6 +221,7 @@ void updateLcd() {
   }
   else if (c.muted) snprintf(t, sizeof(t), "%-6s--", c.name);
   else              snprintf(t, sizeof(t), "%-6s%2d", c.name, toPercent(c.value));
+  bool showingChannel = (long)(millis() - lcdChannelUntil) < 0 || len == 0;
 
   memset(lcdBuf, 0, LCD_BYTES);
   for (int n = 0; n < 8; n++) {
@@ -233,13 +229,17 @@ void updateLcd() {
     for (int k = 0; k < 14; k++)
       if (g & LCD_ORDER[k]) lcdBit(2 + 15 * n + k);
   }
-  // falando no microfone: a barra mostra a voz (e acende o equalizador); calado: o volume do canal
-  bool talking = micLevel > 0 && millis() - micAt < MIC_TIMEOUT_MS;
-  int bars = talking ? micLevel : c.muted ? 0 : ((long)c.value * 13 + 511) / 1023;
-  for (int i = 0; i < bars; i++) lcdBit(LCD_BAR[i]);
-  if (talking) lcdBit(LCD_EQ);
-  if (c.muted) lcdBit(LCD_MONO);
-  else if (toPercent(c.value) >= LOUD_PERCENT) lcdBit(LCD_LOUD);
+  // a barra e so do microfone: sobe na hora e desce devagar (senao pisca a cada silaba)
+  int target = millis() - micAt < MIC_TIMEOUT_MS ? micLevel : 0;
+  if (target >= micShown) micShown = target;
+  else if (millis() - micDecayAt >= MIC_DECAY_MS) { micShown--; micDecayAt = millis(); }
+  for (int i = 0; i < micShown; i++) lcdBit(LCD_BAR[i]);
+  if (micShown > 0) lcdBit(LCD_EQ);
+  // MONO e LOUD so enquanto a tela mostra o volume
+  if (showingChannel) {
+    if (c.muted) lcdBit(LCD_MONO);
+    else if (toPercent(c.value) >= LOUD_PERCENT) lcdBit(LCD_LOUD);
+  }
   // digito pequeno = numero do canal (1, 2, 3)
   uint8_t d = DIGITS[current + 1];
   for (int i = 0; i < 7; i++) if (d & (1 << i)) lcdBit(SMALL_SEG[i]);
@@ -319,9 +319,6 @@ void pressed(int b, unsigned long now) {
     current = b;
     acc = 0;
     lcdChannelUntil = now + LCD_CHANNEL_MS;
-  } else if (b == BTN_CLOCK) {
-    clockMode = !clockMode;
-    clockModeAt = now;
   } else if (b == BTN_PLAY) {
     if (playTapPending && now - lastPlayTapAt < DOUBLE_TAP_MS) { playTapPending = false; Serial.println(F("K:PREV")); }
     else { playTapPending = true; lastPlayTapAt = now; }
@@ -332,8 +329,7 @@ void held(int b, unsigned long now) {
   if (b <= BTN_DC) {                       // segurou canal = mute
     channels[b].muted = !channels[b].muted;
     lcdChannelUntil = now + LCD_CHANNEL_MS;
-  } else if (b == BTN_CLOCK) {             // segurou relogio = fone <-> caixa (o deej_mesa troca no Voicemeeter)
-    clockMode = !clockMode;                // desfaz a troca do relogio que o toque fez
+  } else if (b == BTN_CLOCK) {             // segurou relogio = troca a saida (o deej_mesa troca no Voicemeeter)
     Serial.println(F("K:OUT"));
   } else if (b == BTN_PLAY) {              // segurou play = proxima
     playTapPending = false;
