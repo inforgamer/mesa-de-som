@@ -25,9 +25,9 @@ const unsigned long SEND_INTERVAL_MS = 20;     // checa mudancas a cada 20 ms
 const unsigned long KEEPALIVE_MS = 20;         // o deej para de ler se a USB fica sem dados: manda sempre (o LED TX pisca, tampe com fita)
 const unsigned long DEBOUNCE_MS = 30;
 const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
-const unsigned long LABEL_MS = 1000;       // quanto tempo o nome do canal fica no display
+const unsigned long LABEL_MS = 0;          // nome do canal no display de 7 segmentos: 0 = nunca (a tela LCD ja mostra; o display fica so no volume)
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
-const unsigned long SCROLL_MS = 350;       // velocidade do texto correndo
+const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 
 // ---------------- PINOS ----------------
 const int ENC_A = 2;     // ponta do encoder (o GND continua na mesma perna de antes)
@@ -251,7 +251,8 @@ void readSerial() {
     char ch = Serial.read();
     if (ch == '\n') {
       rx[rxLen] = 0;
-      if (rx[0] == 'T' && rx[1] == ':') { strcpy(song, rx + 2); scrollPos = 0; scrollAt = millis(); }
+      // o PC reenvia a cada 5 s: so recomeca o texto se a musica mudou (senao nunca passava do artista)
+      if (rx[0] == 'T' && rx[1] == ':' && strcmp(song, rx + 2) != 0) { strcpy(song, rx + 2); scrollPos = 0; scrollAt = millis(); }
       rxLen = 0;
     } else if (ch != '\r' && rxLen < 64) rx[rxLen++] = ch;
   }
