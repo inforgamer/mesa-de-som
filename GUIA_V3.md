@@ -1,9 +1,10 @@
-# Mesa de Som v3: 4 botões + display de 2 dígitos (Arduino Uno)
+# Mesa de Som v3/v4: 4 botões + display de 2 dígitos + tela LCD (Arduino Uno)
 
 ## Peças
 - 2 displays de 7 segmentos, catodo comum (5161AS e 5611AH)
-- 7 resistores de **300 Ω** (laranja, preto, marrom, dourado)
+- 12 resistores de **300 Ω** (laranja, preto, marrom, dourado): 7 para o display e 5 para a escada dos botões
 - 4 botões táteis
+- tela LCD do MP3 de carro (veja [LCD_MAPA.md](LCD_MAPA.md))
 - encoder: continua como está (2, 3 e GND)
 
 ## Perninhas do display (igual nos dois)
@@ -41,25 +42,53 @@ Desse ponto sai **um** resistor de 300 Ω para o pino do Uno. Faça o mesmo com 
 | esquerda | 3 ou 8 | A4         |
 | direita  | 3 ou 8 | A5         |
 
-### Botões (sem resistor)
-Cada botão: uma perna no pino, a perna **na diagonal** no GND.
-Só precisa dessas 2 pernas: as outras 2 podem ser dobradas ou cortadas.
+### Botões: escada de resistores no A0
+Os 4 botões usam um pino só, o **A0**. Cada botão, quando apertado, faz o A0 ler um valor diferente.
 
-| Botão | Canal               | Pino do Uno |
-|-------|---------------------|-------------|
-| GE    | Geral (Voicemeeter) | 12          |
-| SP    | Spotify             | A0          |
-| dc    | Discord             | A3          |
-| In    | Relógio (desde a v4; antes era o Mic) | A2          |
+```
+5V --[P1]--+--[P2]--+------------------------- A0
+                    |      |       |       |
+                   Disc   Spot   Relog   Geral   (botões)
+                    |      |       |       |
+GND ----------------+-[E1]-+--[E2]-+--[E3]-+
+```
+
+- **Puxada (P1 e P2):** do 5V até a linha do A0. Segura o A0 em 1023 quando nada está apertado.
+- **Escada (E1, E2, E3):** em fila a partir do GND. A ponta depois do E3 não liga em mais nada.
+- **Linha do A0:** só a ponta do P2, o fio do A0 e uma perna de cada botão. **Nenhuma** perna da escada encosta nela.
+- **Botão:** use duas pernas **na diagonal**. Pernas do mesmo lado podem já estar ligadas por dentro.
+
+| Botão | Ponto da escada | Leitura | Display no teste ao vivo |
+|-------|-----------------|---------|--------------------------|
+| Discord | GND | ~8 | 00 |
+| Spotify | entre E1 e E2 | ~368 | 36 |
+| Relógio | entre E2 e E3 | ~516 | 51 |
+| Geral | depois do E3 | ~615 | 61 |
+| nada | — | 1023 | 99 |
+
+Se mudar a ordem dos botões na protoboard, mude `BTN_AT` em `src/main.cpp`.
+
+### Tela LCD
+| Tela | Pino do Uno |
+|------|-------------|
+| CE | A1 |
+| CLK (CL) | 13 |
+| DAT (DI) | 4 |
+| C+5V, INH, LED+ | 5V |
+| GND | GND |
 
 ## Como usar
-- **Aperta** GE, SP ou dc: escolhe o canal. A tela LCD mostra o nome, o volume e a barra.
+- **Aperta** Geral, Spotify ou Discord: escolhe o canal. A tela LCD mostra o nome, o volume e a barra.
 - **Gira**: muda o volume do canal escolhido.
 - **Segura** o botão (0,6 s): muta ou desmuta aquele canal.
-- **Aperta** In: o display alterna entre o volume Geral e a hora (hora, minutos, apagão).
+- **Aperta** Relógio: o display alterna entre o volume Geral e a hora (hora, minutos, apagão).
 
 ## Se der errado
 - Um número aparece "torto": dois fios de segmento estão trocados. Compare com a tabela.
 - Um display não acende: confira o fio do COM dele (A4 ou A5).
 - Os dois mostram tudo aceso ou nada: o display pode ser de **anodo** comum. Me avise.
+- Botões fazendo coisa sozinhos: o A0 está solto. Confira a puxada (P1 e P2).
+- Um botão não faz nada: a perna dele não está na fileira certa. Use a diagonal.
+- Tela com coisas aleatórias: CLK (13) e DAT (4) trocados ou com mau contato.
+- Tela com animação estranha ou apagando: 5V ou GND da tela solto.
 - Brilho fraco: é de propósito. O código acende 1 segmento por vez para não passar do limite do Uno com 300 Ω.

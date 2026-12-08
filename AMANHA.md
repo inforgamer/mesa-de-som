@@ -1,10 +1,12 @@
-# Lista para amanhã
+# Lista de pendências
 
-## 1. Microfone
-- Feito em 2026-12-08: o canal do mic saiu da mesa; o botão In (A2) virou o botão do relógio.
+## Feito
+- **Microfone** (2026-12-08): o canal do mic saiu da mesa; o botão dele virou o botão do relógio.
+- **Tela do MP3 de carro** (2026-12-08): funcionando. Mostra canal, volume, barra e a música do Spotify. Mapa em [LCD_MAPA.md](LCD_MAPA.md).
+- **Botões na escada** (2026-12-08): os 4 botões num pino só (A0). Liberou os pinos 12, A2 e A3.
 
-## 2. Telinha do MP3 de carro (sucata)
-- Tela: marcação `RM 08332 ROHS`, 26 conexões.
-- Chip driver: `CD 758223B` / `VGA1` (provável LC75823, driver de LCD de som de carro que conversa por 3 fios: CE, CL, DI).
-- Outra marcação: `MC810 4K18KB` (talvez lote ou fabricação do aparelho).
-- Ver se dá para usar com o Uno para mostrar informações (canal, volume, nome da música).
+## Ideias
+- Trocar entre fone e caixa de som no Voicemeeter.
+- Botão de play/pause: o firmware já tem (`PLAY_ENABLED`), falta montar com o resistor que sobrou.
+- Botões do próprio painel do MP3 (o chip da tela também lê teclas).
+- Soldar a escada de resistores numa plaquinha, para não depender da protoboard.
