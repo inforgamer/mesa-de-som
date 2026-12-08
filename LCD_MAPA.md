@@ -51,3 +51,27 @@ Digito pequeno: D16 = a, D31 = b (os outros seguem nos caracteres seguintes).
 Bits D122..D156: icones (grupos 16..20).
 
 Teste de texto (fonte de 14 segmentos): scratchpad lcdtexto/src/main.cpp.
+
+## Icones D122..D156 (testados bit a bit)
+
+| Bit | Acende |
+|---|---|
+| D122 | EON |
+| D123 | LOUD |
+| D124..D126 | pontinhos do circulo (animacao) |
+| D127 | CLASS |
+| D128 | POP |
+| D129 | ROCK |
+| D130..D135 | arco maior, em ordem |
+| D136 | ultimo pedaco do arco maior + 2 arcos de fora |
+| D137 | equalizador |
+| D138..D143 | arco menor, em ordem |
+| D144 | desenho com 4 divisorias |
+| D145 | Sub.W |
+| D146..D152 | nada |
+| D153 | bolinha dentro do circulo |
+| D154 | REG |
+| D155 | Loc.S + torre |
+| D156 | MONO |
+
+Barra de volume da mesa: D138..D143 e depois D130..D136 (13 niveis).

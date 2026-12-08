@@ -106,6 +106,8 @@ unsigned long scrollAt = 0;
 enum { A_ = 1 << 0, B_ = 1 << 1, C_ = 1 << 2, D_ = 1 << 3, E_ = 1 << 4, F_ = 1 << 5, G1 = 1 << 6, G2 = 1 << 7,
        H_ = 1 << 8, I_ = 1 << 9, J_ = 1 << 10, K_ = 1 << 11, M_ = 1 << 12 };
 const uint16_t LCD_ORDER[14] = { F_, E_, K_, H_, G1, D_, A_, I_, M_, J_, G2, 0, B_, C_ };
+// barra de volume: arco menor (D138..D143) e depois o arco maior (D130..D136) = 13 niveis
+const uint8_t LCD_BAR[13] = { 138, 139, 140, 141, 142, 143, 130, 131, 132, 133, 134, 135, 136 };
 
 uint16_t glyph(char c) {
   switch (c) {
@@ -167,6 +169,9 @@ void updateLcd() {
     for (int k = 0; k < 14; k++)
       if (g & LCD_ORDER[k]) { int b = 1 + 15 * n + k; lcdBuf[b / 8] |= 0x80 >> (b % 8); }
   }
+  // a barra sempre mostra o volume do canal escolhido (mudo = vazia); acompanha o numero da tela
+  int bars = c.muted ? 0 : ((long)c.value * 13 + 511) / 1023;
+  for (int i = 0; i < bars; i++) { int b = LCD_BAR[i] - 1; lcdBuf[b / 8] |= 0x80 >> (b % 8); }
   lcdSend();
 }
 
