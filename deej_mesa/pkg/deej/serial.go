@@ -314,8 +314,13 @@ func (sio *SerialIO) handleLine(logger *zap.SugaredLogger, line string) {
 	// MESA DE SOM: "K:PLAY" etc. = botao de midia da mesa
 	if strings.HasPrefix(line, "K:") {
 		key := strings.TrimSpace(strings.TrimPrefix(line, "K:"))
-		if key == "OUT" { // segurou o relogio: fone <-> caixa no Voicemeeter
-			name, err := toggleOutput()
+		// modo de troca da mesa: "OUT?" = qual saida esta ligada, "OUT" = passa pra proxima
+		if key == "OUT" || key == "OUT?" {
+			change := toggleOutput
+			if key == "OUT?" {
+				change = currentOutput
+			}
+			name, err := change()
 			if err != nil {
 				logger.Warnw("Failed to toggle output", "error", err)
 				name = "ERRO"

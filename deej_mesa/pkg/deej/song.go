@@ -30,12 +30,12 @@ func cleanSongText(s string) string {
 }
 
 // micBars: pico do microfone (0..1) -> 0..13 pedacos da barra. Raiz quadrada porque
-// a voz normal fica em 0,05..0,3 e sumiria numa escala reta; abaixo de 0,05 e chiado/ventoinha.
+// a voz normal fica em 0,02..0,3; barra cheia em 0,25. Abaixo de 0,02 e chiado/ventoinha.
 func micBars(peak float32) int {
-	if peak < 0.05 {
+	if peak < 0.02 {
 		return 0
 	}
-	n := int(math.Sqrt(float64(peak))*13 + 0.5)
+	n := int(math.Sqrt(float64(peak)/0.25)*13 + 0.5)
 	if n > 13 {
 		n = 13
 	}

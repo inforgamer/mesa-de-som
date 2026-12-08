@@ -28,19 +28,34 @@ func vmFloat(name string) int {
 	return 0
 }
 
-// toggleOutput gira as saidas da entrada "Voicemeeter Input" (Strip[3]):
-// A1+A2 -> so A1 -> so A2 -> A1+A2. Devolve o texto pra tela (ate 8 letras).
-func toggleOutput() (string, error) {
+func vmReady() error {
 	if err := vmDLL.Load(); err != nil {
-		return "", fmt.Errorf("voicemeeter dll: %w", err)
+		return fmt.Errorf("voicemeeter dll: %w", err)
 	}
 	if !vmLoggedIn {
 		if r, _, _ := vmLogin.Call(); int32(r) < 0 {
-			return "", errors.New("VBVMR_Login falhou")
+			return errors.New("VBVMR_Login falhou")
 		}
 		vmLoggedIn = true
 	}
 	vmDirty.Call() // atualiza os valores antes de ler
+	return nil
+}
+
+// currentOutput devolve o texto da saida ligada agora, sem mudar nada
+func currentOutput() (string, error) {
+	if err := vmReady(); err != nil {
+		return "", err
+	}
+	return outputLabel(vmFloat("Strip[3].A1"), vmFloat("Strip[3].A2")), nil
+}
+
+// toggleOutput gira as saidas da entrada "Voicemeeter Input" (Strip[3]):
+// A1+A2 -> so A1 -> so A2 -> A1+A2. Devolve o texto pra tela (ate 8 letras).
+func toggleOutput() (string, error) {
+	if err := vmReady(); err != nil {
+		return "", err
+	}
 	a1, a2 := nextOutput(vmFloat("Strip[3].A1"), vmFloat("Strip[3].A2"))
 	p, _ := syscall.BytePtrFromString(fmt.Sprintf("Strip[3].A1=%d;Strip[3].A2=%d;", a1, a2))
 	if r, _, _ := vmSet.Call(uintptr(unsafe.Pointer(p))); r != 0 {

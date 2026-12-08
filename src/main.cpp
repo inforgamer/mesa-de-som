@@ -9,7 +9,8 @@
 //  GIRA .............. muda o volume do canal escolhido
 //  2 TOQUES no canal . volume vai pra 100%; 2 toques de novo: volta pro valor de antes
 //  GIRA RAPIDO ....... pula 3x mais
-//  SEGURA RELOGIO .... troca a saida no Voicemeeter: A1+A2 -> A1 -> A2 (a tela mostra qual)
+//  SEGURA RELOGIO .... modo de troca de saida: cada toque no relogio gira A1+A2 -> A1 -> A2
+//                      no Voicemeeter (a tela mostra qual); sai segurando 3 s ou 5 s sem mexer
 //  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima (desligado: PLAY_ENABLED)
 //
 //  Display de 7 segmentos: so a hora: HH, depois MM, depois apaga.
@@ -24,7 +25,7 @@
 //                              M:n                 (microfone, 0..13, a cada 100 ms falando)
 //                              O:NOME              (saida de som que ficou ligada)
 //  Manda pro PC:               K:PLAY / K:NEXT / K:PREV  (o deej_mesa aperta a tecla de midia)
-//                              K:OUT               (troca fone <-> caixa)
+//                              K:OUT? / K:OUT      (qual saida esta ligada / passa pra proxima)
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
@@ -49,6 +50,8 @@ const unsigned long ACCEL_MS = 60;         // cliques mais juntos que isso = gir
 const int  ACCEL_FACTOR = 3;
 const int  LOUD_PERCENT = 80;              // icone LOUD acende a partir daqui
 const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: o mic esta calado
+const unsigned long OUT_EXIT_HOLD_MS = 3000; // modo de troca de saida: segurar o relogio 3 s sai
+const unsigned long OUT_IDLE_MS = 5000;      // ... ou 5 s sem mexer
 const unsigned long MIC_DECAY_MS = 80;     // a barra do mic desce 1 pedaco a cada 80 ms
 const int  BACKLIGHT_DAY = 7, BACKLIGHT_NIGHT = 2;   // brilho da luz da tela, 0..7
 const int  NIGHT_FROM_H = 22, NIGHT_TO_H = 7;        // noite: das 22h as 7h
@@ -163,8 +166,10 @@ int micLevel = 0;                   // 0..13, mandado pelo PC ("M:n")
 unsigned long micAt = 0;
 int micShown = 0;                   // o que a barra mostra (desce devagar)
 unsigned long micDecayAt = 0;
-char outName[9] = "";               // saida de som que acabou de ligar ("O:NOME")
+char outName[9] = "";               // saida de som ligada ("O:NOME")
 unsigned long outUntil = 0;
+bool outMode = false;               // modo de troca de saida (segurou o relogio)
+unsigned long outActionAt = 0;
 uint8_t lcdSentBuf[LCD_BYTES];
 
 void lcdBit(int d) { if (d > 0) { int b = d - 1; lcdBuf[b / 8] |= 0x80 >> (b % 8); } }
@@ -210,7 +215,7 @@ void updateLcd() {
   Channel &c = channels[current];
   char t[9];
   int len = strlen(song);
-  if ((long)(millis() - outUntil) < 0) snprintf(t, sizeof(t), "%-8s", outName);
+  if (outMode || (long)(millis() - outUntil) < 0) snprintf(t, sizeof(t), "%-8s", outName);
   else if (len > 0 && (long)(millis() - lcdChannelUntil) >= 0) {
     if (len <= 8) snprintf(t, sizeof(t), "%-8s", song);
     else {                                         // corre: "MUSICA LONGA   MUSICA..."
@@ -301,6 +306,7 @@ int readButton() {
 int btnStable = -1, btnLastRead = -1;
 unsigned long btnChangedAt = 0, btnDownAt = 0, lastPlayTapAt = 0;
 bool longFired = false, playTapPending = false;
+bool pressStartedInOutMode = false;
 
 int lastChanTap = -1;
 unsigned long lastChanTapAt = 0;
@@ -329,8 +335,11 @@ void held(int b, unsigned long now) {
   if (b <= BTN_DC) {                       // segurou canal = mute
     channels[b].muted = !channels[b].muted;
     lcdChannelUntil = now + LCD_CHANNEL_MS;
-  } else if (b == BTN_CLOCK) {             // segurou relogio = troca a saida (o deej_mesa troca no Voicemeeter)
-    Serial.println(F("K:OUT"));
+  } else if (b == BTN_CLOCK && !outMode) { // segurou relogio = entra no modo de troca de saida
+    outMode = true;
+    outActionAt = now;
+    strcpy(outName, "SAIDA");
+    Serial.println(F("K:OUT?"));            // o deej_mesa responde qual saida esta ligada
   } else if (b == BTN_PLAY) {              // segurou play = proxima
     playTapPending = false;
     Serial.println(F("K:NEXT"));
@@ -342,10 +351,21 @@ void updateButtons() {
   int r = readButton();
   if (r != btnLastRead) { btnLastRead = r; btnChangedAt = now; }
   if (now - btnChangedAt >= DEBOUNCE_MS && r != btnStable) {
+    // modo de troca: soltou o relogio depois de um toque curto = proxima saida
+    if (btnStable == BTN_CLOCK && outMode && pressStartedInOutMode && now - btnDownAt < LONG_PRESS_MS) {
+      Serial.println(F("K:OUT"));
+      outActionAt = now;
+    }
     btnStable = r;
-    if (r >= 0) { btnDownAt = now; longFired = false; pressed(r, now); }
+    if (r >= 0) { btnDownAt = now; longFired = false; pressStartedInOutMode = outMode; pressed(r, now); }
   }
   if (btnStable >= 0 && !longFired && now - btnDownAt >= LONG_PRESS_MS) { longFired = true; held(btnStable, now); }
+  // sai do modo de troca: segurou o relogio 3 s, ou 5 s sem mexer
+  if (outMode && ((btnStable == BTN_CLOCK && pressStartedInOutMode && now - btnDownAt >= OUT_EXIT_HOLD_MS) ||
+                  (btnStable != BTN_CLOCK && now - outActionAt >= OUT_IDLE_MS))) {
+    outMode = false;
+    outUntil = 0;
+  }
   // um toque so no play: espera pra ver se vem o segundo
   if (playTapPending && btnStable != BTN_PLAY && now - lastPlayTapAt >= DOUBLE_TAP_MS) {
     playTapPending = false;
