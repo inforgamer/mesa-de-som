@@ -1,6 +1,6 @@
 # Mesa de Som caseira
 
-Um mixer de volume físico para o Windows. Tem um botão giratório e cinco botões (três de canal, relógio e play), e controla o volume de cada programa em separado. Foi feito com peças de sucata e custou zero.
+Um mixer de volume físico para o Windows. Tem um botão giratório e quatro botões (três de canal e relógio; um quinto, de play, está previsto), e controla o volume de cada programa em separado. Foi feito com peças de sucata e custou zero.
 
 - **Botão giratório:** o encoder da rodinha de um mouse.
 - **Placa:** um Arduino Uno (RoboCore BlackBoard).
@@ -50,7 +50,7 @@ As ligações estão em [GUIA_UNO.md](GUIA_UNO.md) (encoder) e [GUIA_V3.md](GUIA
 | Encoder A / B | 2 / 3 (o comum vai no GND; o comum **não** é a perna do meio) |
 | Segmentos a..g (300 Ω cada) | 5..11 |
 | Comum dos dígitos (esquerdo / direito) | A4 / A5 |
-| 5 botões (GE, SP, dc, Relógio, Play) | todos no A0 por uma escada de resistores: 2×300 Ω do 5V ao A0; 4×300 Ω em série a partir do GND, cada botão liga o A0 a um ponto (leituras 0, 341, 512, 614, 682) |
+| 4 botões (Discord, Spotify, Relógio, Geral) + Play futuro | todos no A0 por uma escada de resistores: 2×300 Ω do 5V ao A0 (mais a puxada interna); 3×300 Ω em série a partir do GND, cada botão liga o A0 a um ponto. Leituras medidas: Discord 8, Spotify 368, Relógio 516, Geral 615, solto 1023. Qual função fica em cada degrau: `BTN_AT` em `src/main.cpp` |
 | Livres | 12, A2, A3 |
 
 ## Em andamento: tela LCD do MP3 de carro
