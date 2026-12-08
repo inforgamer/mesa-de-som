@@ -4,7 +4,7 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 
 - **Botão giratório:** o encoder da rodinha de um mouse.
 - **Placa:** um Arduino Uno (RoboCore BlackBoard).
-- **Telas:** dois dígitos de 7 segmentos (volume Geral e hora) e a tela LCD de um MP3 de carro velho (canal, volume e música).
+- **Telas:** dois dígitos de 7 segmentos (hora) e a tela LCD de um MP3 de carro velho (canal, volume, música e um VU do som).
 - **Inspiração:** as mesas de som da Fifine e o SmartKnob, com visual cyberpunk.
 
 ## O que faz
@@ -12,31 +12,38 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 | Botão | Canal | Na tela | Controla |
 |---|---|---|---|
 | Geral | Geral | `GERAL` | fader do Voicemeeter (Strip 3), até +12 dB |
-| Relógio | — | — | troca o display entre volume Geral e hora |
+| Relógio | — | — | segurar: modo de troca de saída no Voicemeeter |
 | Spotify | Spotify | `SPOT` | volume do `spotify.exe` |
 | Discord | Discord | `DISC` | volume do `discord.exe` |
 
 O firmware também tem um botão de play (1 toque = play/pause, 2 = anterior, segurar = próxima), desligado em `PLAY_ENABLED` porque não está montado.
 
-- Aperte um botão para escolher o canal. A tela LCD mostra o nome e o volume, com uma barra em arco.
-- O display de 7 segmentos mostra o volume Geral, de 00 a 99. Com o botão do relógio, mostra a hora: primeiro a hora, depois os minutos, depois apaga um instante.
-- Gire o encoder para subir ou descer o volume.
-- Segure um botão de canal por 600 ms para mutar o canal.
-- A tela LCD mostra o canal e o volume (`SPOT  45`); parada por 3 s, mostra a música do Spotify correndo.
+- **Escolher canal:** aperte o botão. O dígito pequeno da tela mostra o número do canal (1, 2, 3).
+- **Volume:** gire o encoder. Girando rápido, cada clique pula 3 vezes mais.
+- **Mutar:** segure o botão do canal por 600 ms. Girar desmuta.
+- **100%:** 2 toques rápidos no canal levam o volume a 100%; mais 2 toques voltam ao valor de antes.
+- **Tela LCD:** quando você mexe, mostra o canal e o volume (`SPOT  45`) por 3 s, com o ícone `MONO` (mudo) ou `LOUD` (80% ou mais). Depois volta para a música do Spotify correndo.
+- **Barra em arco:** um VU do som que está tocando no PC, com o ícone do equalizador.
+- **Display de 7 segmentos:** só a hora. Primeiro a hora, depois os minutos, depois apaga um instante.
+- **Trocar a saída (fone / caixa):** segure o relógio para entrar no modo de troca. Cada toque curto passa para a próxima saída no Voicemeeter: `A1 E A2` → `SAIDA A1` → `SAIDA A2`. Segure 3 s ou fique 5 s parado para sair.
+- **Luz da tela:** mais fraca das 22h às 7h, se houver um transistor no pino 12 (ainda não montado).
 - A mesa liga sozinha com o Windows.
 
 ## Como funciona
 
 ```
-encoder + botões -> Arduino Uno --USB "v0|v1|v2"----> deej_mesa -> volume de cada programa no Windows
-             tela LCD <--USB "T:MUSICA" "H:HHMM"--/          \-> ponte_voicemeeter.ps1 -> Voicemeeter (Geral)
+encoder + botões -> Arduino Uno --USB "v0|v1|v2" "K:..."--> deej_mesa -> volume de cada programa no Windows
+   tela LCD <--USB "T:MUSICA" "H:HHMM" "M:n" "O:SAIDA"---/          |-> ponte_voicemeeter.ps1 -> Voicemeeter (Geral)
+                                                                     \-> Voicemeeter (saídas A1/A2)
 ```
 
-- **Firmware:** o [`src/main.cpp`](src/main.cpp) lê o encoder por tabela de quadratura e os botões com debounce. Acende a tela um segmento por vez, para cada pino puxar pouca corrente. Manda os volumes pela USB a cada 20 ms e recebe o nome da música e a hora. Guarda volume e mute na EEPROM, porque o Uno reinicia quando o PC abre a porta.
+- **Firmware:** o [`src/main.cpp`](src/main.cpp) lê o encoder por tabela de quadratura e os botões com debounce. Acende a tela um segmento por vez, para cada pino puxar pouca corrente. Manda os volumes pela USB a cada 20 ms e recebe o nome da música, a hora e o nível do som. Monta a tela no máximo a cada 40 ms. Guarda volume e mute na EEPROM, porque o Uno reinicia quando o PC abre a porta.
 - **[`deej_mesa/`](deej_mesa):** fork do [deej](https://github.com/omriharel/deej) (licença MIT). Mudanças, marcadas com `MESA DE SOM` no código:
   - manda a música do Spotify (título da janela) pela mesma USB: `T:ARTISTA - MUSICA`;
   - manda a hora a cada segundo: `H:HHMM`;
+  - manda o nível do som que está tocando a cada 100 ms: `M:0`..`M:13` (pico da saída padrão);
   - recebe `K:PLAY`, `K:NEXT`, `K:PREV` e aperta a tecla de mídia do Windows;
+  - recebe `K:OUT?` / `K:OUT`, lê ou gira as saídas A1/A2 do `Strip[3]` no Voicemeeter e responde `O:SAIDA A1`;
   - porta ocupada ou mesa desligada: avisa uma vez e continua tentando, em vez de fechar;
   - reconecta sozinho se a USB cair.
   - Compilar: `go build -o ../deej_mesa.exe -ldflags "-H=windowsgui -X main.buildType=release" ./pkg/deej/cmd` dentro de `deej_mesa/`. (sem `-s -w`: com eles o Windows Defender apagou o exe como falso positivo)
@@ -54,7 +61,8 @@ As ligações estão em [GUIA_UNO.md](GUIA_UNO.md) (encoder) e [GUIA_V3.md](GUIA
 | Segmentos a..g (300 Ω cada) | 5..11 |
 | Comum dos dígitos (esquerdo / direito) | A4 / A5 |
 | 4 botões (Discord, Spotify, Relógio, Geral) | todos no A0 por uma escada de resistores: 2×300 Ω do 5V ao A0 (mais a puxada interna); 3×300 Ω em série a partir do GND, cada botão liga o A0 a um ponto. Leituras medidas: Discord 8, Spotify 368, Relógio 516, Geral 615, solto 1023. Qual função fica em cada degrau: `BTN_AT` em `src/main.cpp` |
-| Livres | 12, A2, A3 |
+| Luz da tela (transistor, ainda não montado) | 12 |
+| Livres | A2, A3 |
 
 ## Tela LCD do MP3 de carro
 
@@ -63,6 +71,7 @@ Reaproveita a tela do painel frontal de um MP3 de carro. A placa é a RM0833-2 e
 - **Protocolo:** CCB (endereço `0x82` + 20 bytes).
 - **Sinais na mesa:** CE -> A1, CLK -> 13, DAT -> 4.
 - **Alimentação:** C+5V, INH e LED+ -> 5V.
+- **Conector do painel:** L_CH, R_CH (P2 da frente), REMO (infravermelho), C+5V, GND, INH, CE, CLK, DAT, LED+, KEY1, KEY2. Os botões do painel são duas escadas de resistores (KEY1 e KEY2). O KEY1 funcionou com a puxada interna; o KEY2 precisa de um resistor de 1 kΩ a 4,7 kΩ. Ficaram de fora porque era preciso segurar a placa por trás para apertar.
 - **Mapa completo:** [LCD_MAPA.md](LCD_MAPA.md). Cada caractere ocupa 15 bits, começando no bit `2 + 15n`.
 - **Testes:** em [`testes_lcd/`](testes_lcd) estão o mapa da tela, por grupos e bit a bit, e um texto com fonte de 14 segmentos.
 
@@ -74,13 +83,16 @@ Reaproveita a tela do painel frontal de um MP3 de carro. A placa é a RM0833-2 e
 | Display mostra `--` e não sai som | canal mutado; segure o botão do canal ou gire o encoder |
 | Tela LCD com coisas aleatórias | CLK (13) e DAT (4) trocados ou com mau contato |
 | Tela LCD com animação estranha ou apagando | 5V ou GND da tela solto: ela vive dos fios de sinal |
+| Texto da tela travando, display piscando | tela sendo reenviada demais; o firmware monta a tela no máximo a cada 40 ms |
 | `deej_mesa.exe` some da pasta | Windows Defender (`Bearfoos.A!ml`, falso positivo); compilar sem `-s -w` ou pôr a pasta nas exclusões |
 
 Para depurar sem multímetro, um teste que mostra a leitura do A0 no display e na tela ajudou mais que tudo.
 
 ## Próximos passos
 
-- Trocar entre fone e caixa de som no Voicemeeter.
+- Transistor no pino 12 para a luz da tela.
+- Botões do painel do MP3 (KEY1/KEY2), com um suporte que deixe a placa firme.
+- Controle remoto pelo receptor infravermelho do painel (REMO).
 
 ## Versões anteriores
 
