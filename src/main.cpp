@@ -34,7 +34,7 @@ const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
 const unsigned long CLOCK_STEP_MS = 1500;  // relogio: HH por 1,5 s, MM por 1,5 s, apagado 0,4 s
 const unsigned long CLOCK_GAP_MS = 400;
 const unsigned long DOUBLE_TAP_MS = 350;   // play: segundo toque dentro disso = musica anterior
-const bool PLAY_ENABLED = true;           // botao play no 5o degrau da escada (leitura ~682); sem o botao montado, nada acontece
+const bool PLAY_ENABLED = false;          // botao play (5o degrau da escada) desligado: nao tem botao montado
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
 const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 
