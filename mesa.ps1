@@ -153,7 +153,10 @@ while ($true) {
       Write-Host "Conectado em $COM"
     }
 
-    $linha = $porta.ReadLine().Trim()
+    $linha = $porta.ReadLine()
+    # a mesa manda 50 linhas/s; se o PC ficou pra tras, pula as velhas e usa so a mais nova (senao o volume atrasa)
+    while ($porta.BytesToRead -gt 0) { $linha = $porta.ReadLine() }
+    $linha = $linha.Trim()
     $partes = $linha -split '\|'
     if ($partes.Count -eq 4) {
       for ($c = 0; $c -lt 4; $c++) {

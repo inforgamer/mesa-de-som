@@ -25,15 +25,20 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 ## Como funciona
 
 ```
-encoder + botões -> Arduino Uno --USB "v0|v1|v2|v3"--> mesa.ps1 -> volume de cada programa no Windows
+encoder + botões -> Arduino Uno --USB "v0|v1|v2|v3"--> deej_mesa -> volume de cada programa no Windows
                           tela LCD <--USB "T:MUSICA"---/          \-> ponte_voicemeeter.ps1 -> Voicemeeter (Geral)
 ```
 
 - **Firmware:** o [`src/main.cpp`](src/main.cpp) lê o encoder por tabela de quadratura e os botões com debounce. Acende a tela um segmento por vez, para cada pino puxar pouca corrente. Manda os volumes pela USB a cada 20 ms e recebe o nome da música.
-- **[`mesa.ps1`](mesa.ps1):** substitui o [deej](https://github.com/omriharel/deej), que só lê a USB e não deixa mandar nada para a mesa. Aplica o volume geral, do Spotify, do Discord e do microfone, manda a música do Spotify (título da janela) para a tela, e reconecta sozinho se a USB cair.
-- **[`config.yaml`](config.yaml):** configuração antiga do deej, guardada para quem quiser voltar a usar ele.
+- **[`deej_mesa/`](deej_mesa):** fork do [deej](https://github.com/omriharel/deej) (licença MIT). Mudanças, marcadas com `MESA DE SOM` no código:
+  - manda a música do Spotify (título da janela) pela mesma USB: `T:ARTISTA - MUSICA`;
+  - porta ocupada ou mesa desligada: avisa uma vez e continua tentando, em vez de fechar;
+  - reconecta sozinho se a USB cair.
+  - Compilar: `go build -o ../deej_mesa.exe -ldflags "-H=windowsgui -s -w -X main.buildType=release" ./pkg/deej/cmd` dentro de `deej_mesa/`.
+- **[`config.yaml`](config.yaml):** configuração do deej (canais, porta COM).
+- **[`mesa.ps1`](mesa.ps1):** versão em PowerShell da mesma ideia, guardada como alternativa (mais lenta que o deej).
 - **[`ponte_voicemeeter.ps1`](ponte_voicemeeter.ps1):** o Voicemeeter ignora o volume do Windows. Esta ponte lê o volume geral do Windows e copia para o fader `Strip[3]` pela `VoicemeeterRemote64.dll`. 0% vira -60 dB e 100% vira 0 dB; acima de 0 dB distorcia.
-- **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o `mesa.ps1` e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
+- **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o `deej_mesa.exe` e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
 
 ## Hardware
 
