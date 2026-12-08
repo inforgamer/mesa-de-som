@@ -298,6 +298,15 @@ func (sio *SerialIO) readLine(logger *zap.SugaredLogger, reader *bufio.Reader) c
 
 func (sio *SerialIO) handleLine(logger *zap.SugaredLogger, line string) {
 
+	// MESA DE SOM: "K:PLAY" etc. = botao de midia da mesa
+	if strings.HasPrefix(line, "K:") {
+		key := strings.TrimSpace(strings.TrimPrefix(line, "K:"))
+		if pressMediaKey(key) {
+			logger.Infow("Media key", "key", key)
+		}
+		return
+	}
+
 	// this function receives an unsanitized line which is guaranteed to end with LF,
 	// but most lines will end with CRLF. it may also have garbage instead of
 	// deej-formatted values, so we must check for that! just ignore bad ones

@@ -1,13 +1,14 @@
 // =====================================================================
 //  MESA DE SOM CASEIRA v4 - Arduino Uno + deej_mesa
 //
-//  1 encoder (rodinha de mouse) + 3 botoes de canal + botao do relogio
+//  1 encoder (rodinha de mouse) + 5 botoes num pino so (escada de resistores no A0)
 //  + display de 2 digitos + tela LCD do MP3 de carro (CD75823B)
 //
 //  APERTA GE/SP/dc ... escolhe o canal
 //  SEGURA o botao .... muta / desmuta aquele canal
 //  GIRA .............. muda o volume do canal escolhido
-//  APERTA o do relogio (antigo In) ... display alterna entre volume Geral e hora
+//  RELOGIO ........... display alterna entre volume Geral e hora
+//  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima
 //
 //  Display de 7 segmentos: volume Geral (00..99, "--" mudo) ou a hora: HH, depois MM, depois apaga.
 //  Tela LCD: canal e volume (ex: "SPOT  45") + barra; parada por 3 s, mostra a musica correndo.
@@ -15,6 +16,7 @@
 //  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
 //                              H:HHMM              (hora, a cada 1 s)
+//  Manda pro PC:               K:PLAY / K:NEXT / K:PREV  (o deej_mesa aperta a tecla de midia)
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
@@ -31,6 +33,7 @@ const unsigned long DEBOUNCE_MS = 30;
 const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
 const unsigned long CLOCK_STEP_MS = 1500;  // relogio: HH por 1,5 s, MM por 1,5 s, apagado 0,4 s
 const unsigned long CLOCK_GAP_MS = 400;
+const unsigned long DOUBLE_TAP_MS = 350;   // play: segundo toque dentro disso = musica anterior
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
 const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 
@@ -43,21 +46,24 @@ const int SEG[7] = { 5, 6, 7, 8, 9, 10, 11 };
 const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
 // tela LCD do MP3 (C+5V, INH e LED+ no 5V). Mapa em LCD_MAPA.md
 const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
-const int CLOCK_BTN = A2;   // era o botao do Mic
+// Os 5 botoes ficam no A0 por uma escada de resistores (2x300 do 5V ao A0; 4x300 em serie
+// a partir do GND, cada botao liga o A0 num ponto). Leitura esperada: 0, 341, 512, 614, 682; solto = 1023.
+const int BTN_PIN = A0;
+const int BTN_LIMITS[5] = { 170, 426, 563, 648, 850 };   // meio do caminho entre as leituras
+enum { BTN_GE, BTN_SP, BTN_DC, BTN_CLOCK, BTN_PLAY, NUM_BUTTONS };
 
 // ---------------- CANAIS ----------------
 // A ordem aqui = a ordem do slider_mapping no config.yaml
-struct Channel {
-  int btn;            // pino do botao (botao -> pino e GND)
+struct Channel {           // o canal i e o botao i da escada
   const char *name;   // nome na tela LCD (ate 5 letras)
   int value;          // 0..1023
   bool muted;
 };
 
 Channel channels[] = {
-  { 12, "GERAL", 512, false },   // 0 Geral   (o furo 4 do Uno nao fazia contato)
-  { A0, "SPOT",  512, false },   // 1 Spotify
-  { A3, "DISC",  512, false },   // 2 Discord
+  { "GERAL", 512, false },   // 0 Geral
+  { "SPOT",  512, false },   // 1 Spotify
+  { "DISC",  512, false },   // 2 Discord
 };
 const int NUM_CHANNELS = sizeof(channels) / sizeof(channels[0]);
 int current = 0;
@@ -228,41 +234,54 @@ void updateEncoder() {
 }
 
 // ---------------- BOTOES ----------------
-bool btnStable[NUM_CHANNELS], btnLastRead[NUM_CHANNELS], longFired[NUM_CHANNELS];
-unsigned long btnChangedAt[NUM_CHANNELS], btnDownAt[NUM_CHANNELS];
+// Qual botao a escada esta mostrando: -1 = nenhum. So um por vez (o de menor leitura ganha).
+int readButton() {
+  int v = analogRead(BTN_PIN);
+  for (int i = 0; i < NUM_BUTTONS; i++) if (v < BTN_LIMITS[i]) return i;
+  return -1;
+}
 
-void updateButtons() {
-  unsigned long now = millis();
-  for (int i = 0; i < NUM_CHANNELS; i++) {
-    bool r = digitalRead(channels[i].btn);
-    if (r != btnLastRead[i]) { btnLastRead[i] = r; btnChangedAt[i] = now; }
-    if (now - btnChangedAt[i] >= DEBOUNCE_MS && r != btnStable[i]) {
-      btnStable[i] = r;
-      if (btnStable[i] == LOW) {               // apertou: escolhe o canal
-        btnDownAt[i] = now;
-        longFired[i] = false;
-        current = i;
-        acc = 0;
-        lcdChannelUntil = now + LCD_CHANNEL_MS;
-      }
-    }
-    if (btnStable[i] == LOW && !longFired[i] && now - btnDownAt[i] >= LONG_PRESS_MS) {
-      longFired[i] = true;                     // segurou = mute
-      channels[i].muted = !channels[i].muted;
-      lcdChannelUntil = now + LCD_CHANNEL_MS;
-    }
+int btnStable = -1, btnLastRead = -1;
+unsigned long btnChangedAt = 0, btnDownAt = 0, lastPlayTapAt = 0;
+bool longFired = false, playTapPending = false;
+
+void pressed(int b, unsigned long now) {
+  if (b <= BTN_DC) {                       // canal: escolhe
+    current = b;
+    acc = 0;
+    lcdChannelUntil = now + LCD_CHANNEL_MS;
+  } else if (b == BTN_CLOCK) {
+    clockMode = !clockMode;
+    clockModeAt = now;
+  } else if (b == BTN_PLAY) {
+    if (playTapPending && now - lastPlayTapAt < DOUBLE_TAP_MS) { playTapPending = false; Serial.println(F("K:PREV")); }
+    else { playTapPending = true; lastPlayTapAt = now; }
   }
 }
 
-bool clockStable = HIGH, clockLastRead = HIGH;
-unsigned long clockChangedAt = 0;
+void held(int b, unsigned long now) {
+  if (b <= BTN_DC) {                       // segurou canal = mute
+    channels[b].muted = !channels[b].muted;
+    lcdChannelUntil = now + LCD_CHANNEL_MS;
+  } else if (b == BTN_PLAY) {              // segurou play = proxima
+    playTapPending = false;
+    Serial.println(F("K:NEXT"));
+  }
+}
 
-void updateClockButton() {
-  bool r = digitalRead(CLOCK_BTN);
-  if (r != clockLastRead) { clockLastRead = r; clockChangedAt = millis(); }
-  if (millis() - clockChangedAt >= DEBOUNCE_MS && r != clockStable) {
-    clockStable = r;
-    if (r == LOW) { clockMode = !clockMode; clockModeAt = millis(); }
+void updateButtons() {
+  unsigned long now = millis();
+  int r = readButton();
+  if (r != btnLastRead) { btnLastRead = r; btnChangedAt = now; }
+  if (now - btnChangedAt >= DEBOUNCE_MS && r != btnStable) {
+    btnStable = r;
+    if (r >= 0) { btnDownAt = now; longFired = false; pressed(r, now); }
+  }
+  if (btnStable >= 0 && !longFired && now - btnDownAt >= LONG_PRESS_MS) { longFired = true; held(btnStable, now); }
+  // um toque so no play: espera pra ver se vem o segundo
+  if (playTapPending && btnStable != BTN_PLAY && now - lastPlayTapAt >= DOUBLE_TAP_MS) {
+    playTapPending = false;
+    Serial.println(F("K:PLAY"));
   }
 }
 
@@ -331,11 +350,7 @@ void setup() {
   pinMode(ENC_B, INPUT_PULLUP);
   for (int s = 0; s < 7; s++) { pinMode(SEG[s], OUTPUT); digitalWrite(SEG[s], LOW); }
   for (int d = 0; d < 2; d++) { pinMode(DIG[d], OUTPUT); digitalWrite(DIG[d], HIGH); }
-  for (int i = 0; i < NUM_CHANNELS; i++) {
-    pinMode(channels[i].btn, INPUT_PULLUP);
-    btnStable[i] = btnLastRead[i] = HIGH;
-  }
-  pinMode(CLOCK_BTN, INPUT_PULLUP);
+  pinMode(BTN_PIN, INPUT);   // a puxada e o resistor de 600 ohm da escada
 
   loadVolumes();
 
@@ -351,7 +366,6 @@ void setup() {
 void loop() {
   updateEncoder();
   updateButtons();
-  updateClockButton();
   readSerial();
   updateShown();
   refreshDisplay();
