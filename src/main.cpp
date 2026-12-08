@@ -53,7 +53,7 @@ const int BTN_PIN = A0;
 const int BTN_LIMITS[5] = { 170, 426, 563, 648, 850 };   // meio do caminho entre as leituras
 enum { BTN_GE, BTN_SP, BTN_DC, BTN_CLOCK, BTN_PLAY, NUM_BUTTONS };
 // Funcao de cada degrau da escada (do GND pra cima), na ordem em que os botoes estao na protoboard
-const uint8_t BTN_AT[NUM_BUTTONS] = { BTN_SP, BTN_CLOCK, BTN_DC, BTN_GE, BTN_PLAY };
+const uint8_t BTN_AT[NUM_BUTTONS] = { BTN_DC, BTN_SP, BTN_CLOCK, BTN_GE, BTN_PLAY };
 
 // ---------------- CANAIS ----------------
 // A ordem aqui = a ordem do slider_mapping no config.yaml
