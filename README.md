@@ -49,7 +49,7 @@ As ligações estão em [GUIA_UNO.md](GUIA_UNO.md) (encoder) e [GUIA_V3.md](GUIA
 | Encoder A / B | 2 / 3 (o comum vai no GND; o comum **não** é a perna do meio) |
 | Segmentos a..g (300 Ω cada) | 5..11 |
 | Comum dos dígitos (esquerdo / direito) | A4 / A5 |
-| Botões GE / SP / dc / In | 12 / A0 / A3 / A2 (`INPUT_PULLUP`, para o GND) |
+| Botões GE / SP / dc / Relógio | 12 / A0 / A3 / A2 (`INPUT_PULLUP`, para o GND) |
 
 ## Em andamento: tela LCD do MP3 de carro
 
@@ -63,9 +63,7 @@ Reaproveita a tela do painel frontal de um MP3 de carro. A placa é a RM0833-2 e
 
 ## Próximos passos
 
-- Mostrar o nome do canal e o volume na tela LCD.
 - Trocar entre fone e caixa de som no Voicemeeter.
-- Gate e compressor no microfone.
 
 ## Versões anteriores
 

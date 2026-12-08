@@ -68,6 +68,7 @@ const uint8_t DIGITS[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7
 const uint8_t DASH = 0x40;
 uint8_t shown[2] = { 0, 0 };
 bool clockMode = false;
+unsigned long clockModeAt = 0;     // o ciclo do relogio comeca quando liga, sempre pela hora
 int clockMin = -1;                 // minutos do dia (0..1439) que o PC mandou; -1 = ainda nao chegou
 unsigned long clockAt = 0;         // millis() quando chegou
 
@@ -80,7 +81,7 @@ void updateShown() {
   if (clockMode) {
     if (clockMin < 0) { shown[0] = shown[1] = DASH; return; }
     int m = (clockMin + (millis() - clockAt) / 60000) % 1440;   // anda sozinho se o PC parar de mandar
-    unsigned long t = millis() % (2 * CLOCK_STEP_MS + CLOCK_GAP_MS);
+    unsigned long t = (millis() - clockModeAt) % (2 * CLOCK_STEP_MS + CLOCK_GAP_MS);
     if (t < CLOCK_STEP_MS) showNumber(m / 60);
     else if (t < 2 * CLOCK_STEP_MS) showNumber(m % 60);
     else shown[0] = shown[1] = 0;   // apagado: marca o comeco da proxima hora
@@ -261,7 +262,7 @@ void updateClockButton() {
   if (r != clockLastRead) { clockLastRead = r; clockChangedAt = millis(); }
   if (millis() - clockChangedAt >= DEBOUNCE_MS && r != clockStable) {
     clockStable = r;
-    if (r == LOW) clockMode = !clockMode;
+    if (r == LOW) { clockMode = !clockMode; clockModeAt = millis(); }
   }
 }
 

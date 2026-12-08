@@ -1,9 +1,7 @@
 # Lista para amanhã
 
 ## 1. Microfone
-- ~~Arrumar o botão In (pino A2)~~ feito em 2026-12-08: volume do mic funcionando (mudo não testado).
-- Mexer nas definições do mic (volume, e talvez gate/compressor passando pelo Voicemeeter).
-- Se continuar dando problema: tirar o canal do mic.
+- Feito em 2026-12-08: o canal do mic saiu da mesa; o botão In (A2) virou o botão do relógio.
 
 ## 2. Telinha do MP3 de carro (sucata)
 - Tela: marcação `RM 08332 ROHS`, 26 conexões.

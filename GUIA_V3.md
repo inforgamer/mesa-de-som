@@ -50,12 +50,13 @@ Só precisa dessas 2 pernas: as outras 2 podem ser dobradas ou cortadas.
 | GE    | Geral (Voicemeeter) | 12          |
 | SP    | Spotify             | A0          |
 | dc    | Discord             | A3          |
-| In    | Mic                 | A2          |
+| In    | Relógio (desde a v4; antes era o Mic) | A2          |
 
 ## Como usar
-- **Aperta** um botão: escolhe o canal. O display mostra o nome por 1 s.
-- **Gira**: muda o volume. O display mostra de 00 a 99.
-- **Segura** o botão (0,6 s): muta ou desmuta aquele canal. O display mostra `--`.
+- **Aperta** GE, SP ou dc: escolhe o canal. A tela LCD mostra o nome, o volume e a barra.
+- **Gira**: muda o volume do canal escolhido.
+- **Segura** o botão (0,6 s): muta ou desmuta aquele canal.
+- **Aperta** In: o display alterna entre o volume Geral e a hora (hora, minutos, apagão).
 
 ## Se der errado
 - Um número aparece "torto": dois fios de segmento estão trocados. Compare com a tabela.
