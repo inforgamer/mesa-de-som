@@ -15,6 +15,7 @@
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
+#include <EEPROM.h>
 
 // ---------------- AJUSTES ----------------
 const long BAUD = 115200;               // igual ao baud_rate do config.yaml
@@ -132,6 +133,8 @@ uint16_t glyph(char c) {
 }
 
 void lcdSend() {
+  // o envio leva ~2 ms: apaga o display de 7 segmentos pra o segmento aceso nao dar um pulso de brilho
+  for (int d = 0; d < 2; d++) digitalWrite(DIG[d], HIGH);
   digitalWrite(LCD_CE, LOW);
   shiftOut(LCD_DAT, LCD_CLK, MSBFIRST, LCD_ADDR);
   digitalWrite(LCD_CE, HIGH);
@@ -258,9 +261,34 @@ void readSerial() {
   }
 }
 
+// ---------------- MEMORIA (EEPROM) ----------------
+// O Uno reinicia toda vez que o PC abre a porta (boot, USB caindo, reconexao):
+// sem isto os volumes voltavam pra 50% a cada vez. Grava 2 s depois da ultima mudanca.
+const uint8_t EEPROM_MAGIC = 0xA6;   // troque se mudar o formato abaixo
+const unsigned long SAVE_DELAY_MS = 2000;
+struct Saved { int value; bool muted; };
+
+void loadVolumes() {
+  if (EEPROM.read(0) != EEPROM_MAGIC) return;   // nunca gravou: fica com os valores do codigo
+  for (int i = 0; i < NUM_CHANNELS; i++) {
+    Saved sv;
+    EEPROM.get(1 + i * sizeof(Saved), sv);
+    channels[i].value = constrain(sv.value, 0, 1023);
+    channels[i].muted = sv.muted;
+  }
+}
+
+void saveVolumes() {   // EEPROM.put so regrava os bytes que mudaram
+  for (int i = 0; i < NUM_CHANNELS; i++) {
+    Saved sv = { channels[i].value, channels[i].muted };
+    EEPROM.put(1 + i * sizeof(Saved), sv);
+  }
+  EEPROM.update(0, EEPROM_MAGIC);
+}
+
 // ---------------- PROGRAMA ----------------
-unsigned long lastCheck = 0, lastSend = 0;
-long lastSum = -1;
+unsigned long lastCheck = 0, lastSend = 0, changedAt = 0;
+long lastSum = -1, savedSum = -1;
 
 void setup() {
   Serial.begin(BAUD);
@@ -273,6 +301,8 @@ void setup() {
     pinMode(channels[i].btn, INPUT_PULLUP);
     btnStable[i] = btnLastRead[i] = HIGH;
   }
+
+  loadVolumes();
 
   pinMode(LCD_CE, OUTPUT); pinMode(LCD_CLK, OUTPUT); pinMode(LCD_DAT, OUTPUT);
   digitalWrite(LCD_CE, LOW); digitalWrite(LCD_CLK, LOW);
@@ -297,6 +327,9 @@ void loop() {
     // "assinatura" dos valores: muda sempre que algum volume ou mudo muda
     long sum = 0;
     for (int i = 0; i < NUM_CHANNELS; i++) sum = sum * 31 + (channels[i].muted ? -1 : channels[i].value);
+    if (savedSum == -1) savedSum = sum;   // valores recem-lidos da EEPROM: nada pra gravar
+    if (sum != lastSum) changedAt = millis();
+    if (sum != savedSum && millis() - changedAt >= SAVE_DELAY_MS) { saveVolumes(); savedSum = sum; }
     if (sum != lastSum || millis() - lastSend >= KEEPALIVE_MS) {
       lastSum = sum;
       lastSend = millis();

@@ -15,12 +15,26 @@ import (
 var procGetWindowTextW = syscall.NewLazyDLL("user32.dll").NewProc("GetWindowTextW")
 
 func currentSong() string {
+	// le a lista de processos UMA vez (ps.FindProcess le a lista inteira a cada chamada)
+	procs, err := ps.Processes()
+	if err != nil {
+		return ""
+	}
+	spotify := map[uint32]bool{}
+	for _, p := range procs {
+		if strings.EqualFold(p.Executable(), "spotify.exe") {
+			spotify[uint32(p.Pid())] = true
+		}
+	}
+	if len(spotify) == 0 {
+		return ""
+	}
+
 	song := ""
 	cb := func(hwnd uintptr, _ uintptr) uintptr {
 		var pid uint32
 		win.GetWindowThreadProcessId(win.HWND(hwnd), &pid)
-		p, err := ps.FindProcess(int(pid))
-		if err != nil || p == nil || !strings.EqualFold(p.Executable(), "spotify.exe") {
+		if !spotify[pid] {
 			return 1
 		}
 		buf := make([]uint16, 256)

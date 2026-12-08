@@ -100,7 +100,8 @@ func (sio *SerialIO) Start() error {
 	if err != nil {
 
 		// might need a user notification here, TBD
-		sio.logger.Warnw("Failed to open serial connection", "error", err)
+		// MESA DE SOM: Debug, porque o KeepTrying tenta a cada 2 s e encheria o log com a mesa desligada
+		sio.logger.Debugw("Failed to open serial connection", "error", err)
 		return fmt.Errorf("open serial connection: %w", err)
 	}
 
@@ -147,6 +148,10 @@ func (sio *SerialIO) Start() error {
 // se a porta estivesse ocupada ou nao existisse, e nunca reconectava se a USB caisse)
 func (sio *SerialIO) KeepTrying() {
 	for {
+		// outro caminho (config recarregada) ja conectou: para de tentar
+		if sio.connected {
+			return
+		}
 		if err := sio.Start(); err == nil {
 			return
 		}

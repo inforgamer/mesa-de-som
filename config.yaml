@@ -1,12 +1,11 @@
-# Mesa de som caseira v2 (botao unico) - configuracao do deej
-# Coloque este arquivo na mesma pasta do deej.exe (substituindo o original)
+# Mesa de som caseira v3 (Arduino Uno) - configuracao do deej_mesa.exe
+# Fica na mesma pasta do deej_mesa.exe
 #
-# Ordem dos canais (igual ao codigo do ESP8266):
-#   0 = Geral    (LED branco)
-#   1 = Musica   (LED verde)
-#   2 = Discord  (LED roxo)
-#   3 = Jogo     (LED vermelho)  -> deej.current = o programa aberto na frente
-#   4 = Mic      (LED ciano)
+# Ordem dos canais (igual ao firmware src/main.cpp):
+#   0 = Geral    (botao GE)
+#   1 = Spotify  (botao SP)
+#   2 = Discord  (botao dc)
+#   3 = Mic      (botao In)
 #
 # Opcoes uteis:
 #   master        -> volume geral do PC
@@ -25,7 +24,7 @@ slider_mapping:
   2: discord.exe
   3: mic
 
-# Troque pela porta do ESP (aparece no PlatformIO / Gerenciador de Dispositivos)
+# Porta do Uno (aparece no PlatformIO / Gerenciador de Dispositivos)
 com_port: COM6
 
 # Tem que ser igual ao BAUD do codigo
