@@ -7,9 +7,11 @@
 //  SEGURA o botao .... muta / desmuta aquele canal (display mostra "--")
 //  GIRA .............. muda o volume do canal escolhido (display mostra 00..99)
 //
-//  A tela LCD do MP3 de carro (CD75823B) mostra o nome do canal e o volume (ex: "SPOT  45")
+//  A tela LCD do MP3 de carro (CD75823B) mostra o nome do canal e o volume (ex: "SPOT  45");
+//  parada por 3 s, mostra a musica que o PC mandou, correndo.
 //
-//  Manda os valores pela USB no formato do deej:  512|512|512|1023
+//  Manda os valores pela USB:  512|512|512|1023   (lidos pelo mesa.ps1)
+//  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
@@ -24,6 +26,8 @@ const unsigned long KEEPALIVE_MS = 20;         // o deej para de ler se a USB fi
 const unsigned long DEBOUNCE_MS = 30;
 const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
 const unsigned long LABEL_MS = 1000;       // quanto tempo o nome do canal fica no display
+const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
+const unsigned long SCROLL_MS = 350;       // velocidade do texto correndo
 
 // ---------------- PINOS ----------------
 const int ENC_A = 2;     // ponta do encoder (o GND continua na mesma perna de antes)
@@ -93,6 +97,10 @@ const int LCD_BYTES = 20;
 uint8_t lcdBuf[LCD_BYTES];
 char lcdText[9] = "";
 unsigned long lcdSentAt = 0;
+char song[65] = "";                 // musica mandada pelo PC
+unsigned long lcdChannelUntil = 0;  // ate quando a tela mostra o canal em vez da musica
+int scrollPos = 0;
+unsigned long scrollAt = 0;
 
 enum { A_ = 1 << 0, B_ = 1 << 1, C_ = 1 << 2, D_ = 1 << 3, E_ = 1 << 4, F_ = 1 << 5, G1 = 1 << 6, G2 = 1 << 7,
        H_ = 1 << 8, I_ = 1 << 9, J_ = 1 << 10, K_ = 1 << 11, M_ = 1 << 12 };
@@ -136,8 +144,17 @@ void lcdSend() {
 void updateLcd() {
   Channel &c = channels[current];
   char t[9];
-  if (c.muted) snprintf(t, sizeof(t), "%-6s--", c.name);
-  else         snprintf(t, sizeof(t), "%-6s%2d", c.name, toPercent(c.value));
+  int len = strlen(song);
+  if (len > 0 && (long)(millis() - lcdChannelUntil) >= 0) {
+    if (len <= 8) snprintf(t, sizeof(t), "%-8s", song);
+    else {                                         // corre: "MUSICA LONGA   MUSICA..."
+      if (millis() - scrollAt >= SCROLL_MS) { scrollAt = millis(); scrollPos = (scrollPos + 1) % (len + 3); }
+      for (int i = 0; i < 8; i++) { int k = (scrollPos + i) % (len + 3); t[i] = k < len ? song[k] : ' '; }
+      t[8] = 0;
+    }
+  }
+  else if (c.muted) snprintf(t, sizeof(t), "%-6s--", c.name);
+  else              snprintf(t, sizeof(t), "%-6s%2d", c.name, toPercent(c.value));
   if (strcmp(t, lcdText) == 0 && millis() - lcdSentAt < 2000) return;
   strcpy(lcdText, t);
   lcdSentAt = millis();
@@ -172,6 +189,7 @@ void changeVolume(int dir) {
   c.muted = false;   // girar desmuta
   c.value = constrain(c.value + dir * VOLUME_STEP, 0, 1023);
   labelUntil = 0;    // mostra o volume na hora
+  lcdChannelUntil = millis() + LCD_CHANNEL_MS;
 }
 
 void updateEncoder() {
@@ -203,12 +221,14 @@ void updateButtons() {
         current = i;
         acc = 0;
         labelUntil = now + LABEL_MS;
+        lcdChannelUntil = now + LCD_CHANNEL_MS;
       }
     }
     if (btnStable[i] == LOW && !longFired[i] && now - btnDownAt[i] >= LONG_PRESS_MS) {
       longFired[i] = true;                     // segurou = mute
       channels[i].muted = !channels[i].muted;
       labelUntil = 0;
+      lcdChannelUntil = now + LCD_CHANNEL_MS;
     }
   }
 }
@@ -220,6 +240,21 @@ void sendValues() {
     Serial.print(channels[i].muted ? 0 : channels[i].value);
   }
   Serial.println();
+}
+
+// Recebe "T:texto" do PC (a musica). Linha maior que 64 letras e cortada.
+char rx[65];
+int rxLen = 0;
+
+void readSerial() {
+  while (Serial.available()) {
+    char ch = Serial.read();
+    if (ch == '\n') {
+      rx[rxLen] = 0;
+      if (rx[0] == 'T' && rx[1] == ':') { strcpy(song, rx + 2); scrollPos = 0; scrollAt = millis(); }
+      rxLen = 0;
+    } else if (ch != '\r' && rxLen < 64) rx[rxLen++] = ch;
+  }
 }
 
 // ---------------- PROGRAMA ----------------
@@ -245,11 +280,13 @@ void setup() {
   attachInterrupt(digitalPinToInterrupt(ENC_A), encoderIsr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENC_B), encoderIsr, CHANGE);
   labelUntil = millis() + LABEL_MS;   // ao ligar mostra "GE"
+  lcdChannelUntil = millis() + LCD_CHANNEL_MS;
 }
 
 void loop() {
   updateEncoder();
   updateButtons();
+  readSerial();
   updateShown();
   refreshDisplay();
   updateLcd();

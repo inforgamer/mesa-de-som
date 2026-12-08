@@ -19,19 +19,21 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 - Aperte um botão para escolher o canal. A tela mostra o nome do canal por 1 s e depois o volume, de 00 a 99.
 - Gire o encoder para subir ou descer o volume.
 - Segure um botão por 600 ms para mutar o canal. A tela mostra `--`.
+- A tela LCD mostra o canal e o volume (`SPOT  45`); parada por 3 s, mostra a música do Spotify correndo.
 - A mesa liga sozinha com o Windows.
 
 ## Como funciona
 
 ```
-encoder + botões -> Arduino Uno --USB serial "v0|v1|v2|v3"--> deej -> volume de cada programa no Windows
-                                                                 \-> ponte_voicemeeter.ps1 -> Voicemeeter (Geral)
+encoder + botões -> Arduino Uno --USB "v0|v1|v2|v3"--> mesa.ps1 -> volume de cada programa no Windows
+                          tela LCD <--USB "T:MUSICA"---/          \-> ponte_voicemeeter.ps1 -> Voicemeeter (Geral)
 ```
 
-- **Firmware:** o [`src/main.cpp`](src/main.cpp) lê o encoder por tabela de quadratura e os botões com debounce. Acende a tela um segmento por vez, para cada pino puxar pouca corrente. Manda os volumes para o [deej](https://github.com/omriharel/deej) a cada 20 ms. O deej para de ler se a serial fica quieta.
-- **[`config.yaml`](config.yaml):** a configuração do deej.
+- **Firmware:** o [`src/main.cpp`](src/main.cpp) lê o encoder por tabela de quadratura e os botões com debounce. Acende a tela um segmento por vez, para cada pino puxar pouca corrente. Manda os volumes pela USB a cada 20 ms e recebe o nome da música.
+- **[`mesa.ps1`](mesa.ps1):** substitui o [deej](https://github.com/omriharel/deej), que só lê a USB e não deixa mandar nada para a mesa. Aplica o volume geral, do Spotify, do Discord e do microfone, manda a música do Spotify (título da janela) para a tela, e reconecta sozinho se a USB cair.
+- **[`config.yaml`](config.yaml):** configuração antiga do deej, guardada para quem quiser voltar a usar ele.
 - **[`ponte_voicemeeter.ps1`](ponte_voicemeeter.ps1):** o Voicemeeter ignora o volume do Windows. Esta ponte lê o volume geral do Windows e copia para o fader `Strip[3]` pela `VoicemeeterRemote64.dll`. 0% vira -60 dB e 100% vira 0 dB; acima de 0 dB distorcia.
-- **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o deej e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
+- **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o `mesa.ps1` e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
 
 ## Hardware
 
@@ -59,7 +61,6 @@ Reaproveita a tela do painel frontal de um MP3 de carro. A placa é a RM0833-2 e
 - Mostrar o nome do canal e o volume na tela LCD.
 - Trocar entre fone e caixa de som no Voicemeeter.
 - Gate e compressor no microfone.
-- Mostrar o nome da música que está tocando.
 
 ## Versões anteriores
 
