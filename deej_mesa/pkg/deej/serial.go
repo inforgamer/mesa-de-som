@@ -159,7 +159,8 @@ func (sio *SerialIO) KeepTrying() {
 	}
 }
 
-// sendSongs manda "T:ARTISTA - MUSICA" pra mesa quando a musica muda (vazio = nada tocando).
+// sendSongs manda "T:ARTISTA - MUSICA" pra mesa quando a musica muda (vazio = nada tocando),
+// e "H:HHMM" (a hora) a cada 1 s.
 // Reenvia a cada 5 s porque o Arduino reinicia ao abrir a porta e pode perder a primeira.
 func (sio *SerialIO) sendSongs(logger *zap.SugaredLogger, conn io.ReadWriteCloser, done chan struct{}) {
 	ticker := time.NewTicker(time.Second)
@@ -172,6 +173,11 @@ func (sio *SerialIO) sendSongs(logger *zap.SugaredLogger, conn io.ReadWriteClose
 		case <-done:
 			return
 		case <-ticker.C:
+		}
+
+		// hora pro display de 7 segmentos (a mesa so mostra quando o botao do relogio esta ligado)
+		if _, err := conn.Write([]byte("H:" + time.Now().Format("1504") + "\n")); err != nil {
+			logger.Debugw("Failed to send time", "error", err)
 		}
 
 		song := currentSong()

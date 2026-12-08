@@ -1,6 +1,6 @@
 # Mesa de Som caseira
 
-Um mixer de volume físico para o Windows. Tem um botão giratório e quatro botões, e controla o volume de cada programa em separado. Foi feito com peças de sucata e custou zero.
+Um mixer de volume físico para o Windows. Tem um botão giratório, três botões de canal e um botão de relógio, e controla o volume de cada programa em separado. Foi feito com peças de sucata e custou zero.
 
 - **Botão giratório:** o encoder da rodinha de um mouse.
 - **Placa:** um Arduino Uno (RoboCore BlackBoard).
@@ -14,11 +14,12 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 | 1 | Geral | `GE` | fader do Voicemeeter (Strip 3), até 0 dB |
 | 2 | Spotify | `SP` | volume do `spotify.exe` |
 | 3 | Discord | `dc` | volume do `discord.exe` |
-| 4 | Microfone | `In` | microfone padrão |
+| 4 | Relógio | — | troca o display entre volume Geral e hora |
 
-- Aperte um botão para escolher o canal. A tela mostra o nome do canal por 1 s e depois o volume, de 00 a 99.
+- Aperte um botão para escolher o canal. A tela LCD mostra o nome e o volume, com uma barra em arco.
+- O display de 7 segmentos mostra o volume Geral, de 00 a 99. Com o botão do relógio, mostra a hora: primeiro a hora, depois os minutos, depois apaga um instante.
 - Gire o encoder para subir ou descer o volume.
-- Segure um botão por 600 ms para mutar o canal. A tela mostra `--`.
+- Segure um botão de canal por 600 ms para mutar o canal.
 - A tela LCD mostra o canal e o volume (`SPOT  45`); parada por 3 s, mostra a música do Spotify correndo.
 - A mesa liga sozinha com o Windows.
 

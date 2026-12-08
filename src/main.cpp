@@ -1,17 +1,20 @@
 // =====================================================================
-//  MESA DE SOM CASEIRA v3 - Arduino Uno + deej
+//  MESA DE SOM CASEIRA v4 - Arduino Uno + deej_mesa
 //
-//  1 encoder (rodinha de mouse) + 4 botoes de canal + display de 2 digitos
+//  1 encoder (rodinha de mouse) + 3 botoes de canal + botao do relogio
+//  + display de 2 digitos + tela LCD do MP3 de carro (CD75823B)
 //
-//  APERTA um botao ... escolhe o canal (o display mostra o nome por 1 s)
-//  SEGURA o botao .... muta / desmuta aquele canal (display mostra "--")
-//  GIRA .............. muda o volume do canal escolhido (display mostra 00..99)
+//  APERTA GE/SP/dc ... escolhe o canal
+//  SEGURA o botao .... muta / desmuta aquele canal
+//  GIRA .............. muda o volume do canal escolhido
+//  APERTA o do relogio (antigo In) ... display alterna entre volume Geral e hora
 //
-//  A tela LCD do MP3 de carro (CD75823B) mostra o nome do canal e o volume (ex: "SPOT  45");
-//  parada por 3 s, mostra a musica que o PC mandou, correndo.
+//  Display de 7 segmentos: volume Geral (00..99, "--" mudo) ou a hora: HH, depois MM, depois apaga.
+//  Tela LCD: canal e volume (ex: "SPOT  45") + barra; parada por 3 s, mostra a musica correndo.
 //
-//  Manda os valores pela USB:  512|512|512|1023   (lidos pelo mesa.ps1)
+//  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
+//                              H:HHMM              (hora, a cada 1 s)
 //  (a versao do ESP8266 com 1 botao e LED RGB esta em versoes/)
 // =====================================================================
 #include <Arduino.h>
@@ -26,7 +29,8 @@ const unsigned long SEND_INTERVAL_MS = 20;     // checa mudancas a cada 20 ms
 const unsigned long KEEPALIVE_MS = 20;         // o deej para de ler se a USB fica sem dados: manda sempre (o LED TX pisca, tampe com fita)
 const unsigned long DEBOUNCE_MS = 30;
 const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
-const unsigned long LABEL_MS = 0;          // nome do canal no display de 7 segmentos: 0 = nunca (a tela LCD ja mostra; o display fica so no volume)
+const unsigned long CLOCK_STEP_MS = 1500;  // relogio: HH por 1,5 s, MM por 1,5 s, apagado 0,4 s
+const unsigned long CLOCK_GAP_MS = 400;
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
 const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 
@@ -39,41 +43,52 @@ const int SEG[7] = { 5, 6, 7, 8, 9, 10, 11 };
 const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
 // tela LCD do MP3 (C+5V, INH e LED+ no 5V). Mapa em LCD_MAPA.md
 const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
+const int CLOCK_BTN = A2;   // era o botao do Mic
 
 // ---------------- CANAIS ----------------
 // A ordem aqui = a ordem do slider_mapping no config.yaml
-// Letras do display: bit0 = segmento a ... bit6 = segmento g
 struct Channel {
   int btn;            // pino do botao (botao -> pino e GND)
-  uint8_t label[2];   // nome no display
   const char *name;   // nome na tela LCD (ate 5 letras)
   int value;          // 0..1023
   bool muted;
 };
 
 Channel channels[] = {
-  { 12, { 0x7D, 0x79 }, "GERAL",  512, false },   // 0 Geral   "GE"  (G com o tracinho do meio, igual a um 6) (o furo 4 do Uno nao fazia contato)
-  { A0, { 0x6D, 0x73 }, "SPOT",   512, false },   // 1 Spotify "SP"
-  { A3, { 0x5E, 0x58 }, "DISC",   512, false },   // 2 Discord "dc"  (o furo A1 do Uno nao fazia contato)
-  { A2, { 0x30, 0x54 }, "MIC",   1023, false },   // 3 Mic     "In"  (comeca no 100%)
+  { 12, "GERAL", 512, false },   // 0 Geral   (o furo 4 do Uno nao fazia contato)
+  { A0, "SPOT",  512, false },   // 1 Spotify
+  { A3, "DISC",  512, false },   // 2 Discord
 };
 const int NUM_CHANNELS = sizeof(channels) / sizeof(channels[0]);
 int current = 0;
 
 // ---------------- DISPLAY ----------------
+// bit0 = segmento a ... bit6 = segmento g
 const uint8_t DIGITS[10] = { 0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F };
 const uint8_t DASH = 0x40;
 uint8_t shown[2] = { 0, 0 };
-unsigned long labelUntil = 0;
+bool clockMode = false;
+int clockMin = -1;                 // minutos do dia (0..1439) que o PC mandou; -1 = ainda nao chegou
+unsigned long clockAt = 0;         // millis() quando chegou
 
 // 0..1023 -> 0..99 (o display so tem 2 digitos)
 int toPercent(int v) { return (long)v * 99 / 1023; }
 
+void showNumber(int n) { shown[0] = DIGITS[n / 10]; shown[1] = DIGITS[n % 10]; }
+
 void updateShown() {
-  Channel &c = channels[current];
-  if ((long)(labelUntil - millis()) > 0) { shown[0] = c.label[0]; shown[1] = c.label[1]; }
-  else if (c.muted)                      { shown[0] = DASH;       shown[1] = DASH; }
-  else { int p = toPercent(c.value);       shown[0] = DIGITS[p / 10]; shown[1] = DIGITS[p % 10]; }
+  if (clockMode) {
+    if (clockMin < 0) { shown[0] = shown[1] = DASH; return; }
+    int m = (clockMin + (millis() - clockAt) / 60000) % 1440;   // anda sozinho se o PC parar de mandar
+    unsigned long t = millis() % (2 * CLOCK_STEP_MS + CLOCK_GAP_MS);
+    if (t < CLOCK_STEP_MS) showNumber(m / 60);
+    else if (t < 2 * CLOCK_STEP_MS) showNumber(m % 60);
+    else shown[0] = shown[1] = 0;   // apagado: marca o comeco da proxima hora
+    return;
+  }
+  Channel &g = channels[0];         // o display mostra sempre o Geral; o canal escolhido fica na tela LCD
+  if (g.muted) shown[0] = shown[1] = DASH;
+  else showNumber(toPercent(g.value));
 }
 
 // Acende UM segmento por vez (nos 2 digitos juntos), bem rapido.
@@ -196,7 +211,6 @@ void changeVolume(int dir) {
   Channel &c = channels[current];
   c.muted = false;   // girar desmuta
   c.value = constrain(c.value + dir * VOLUME_STEP, 0, 1023);
-  labelUntil = 0;    // mostra o volume na hora
   lcdChannelUntil = millis() + LCD_CHANNEL_MS;
 }
 
@@ -228,16 +242,26 @@ void updateButtons() {
         longFired[i] = false;
         current = i;
         acc = 0;
-        labelUntil = now + LABEL_MS;
         lcdChannelUntil = now + LCD_CHANNEL_MS;
       }
     }
     if (btnStable[i] == LOW && !longFired[i] && now - btnDownAt[i] >= LONG_PRESS_MS) {
       longFired[i] = true;                     // segurou = mute
       channels[i].muted = !channels[i].muted;
-      labelUntil = 0;
       lcdChannelUntil = now + LCD_CHANNEL_MS;
     }
+  }
+}
+
+bool clockStable = HIGH, clockLastRead = HIGH;
+unsigned long clockChangedAt = 0;
+
+void updateClockButton() {
+  bool r = digitalRead(CLOCK_BTN);
+  if (r != clockLastRead) { clockLastRead = r; clockChangedAt = millis(); }
+  if (millis() - clockChangedAt >= DEBOUNCE_MS && r != clockStable) {
+    clockStable = r;
+    if (r == LOW) clockMode = !clockMode;
   }
 }
 
@@ -250,7 +274,7 @@ void sendValues() {
   Serial.println();
 }
 
-// Recebe "T:texto" do PC (a musica). Linha maior que 64 letras e cortada.
+// Recebe "T:texto" (musica) e "H:HHMM" (hora) do PC. Linha maior que 64 letras e cortada.
 char rx[65];
 int rxLen = 0;
 
@@ -261,6 +285,10 @@ void readSerial() {
       rx[rxLen] = 0;
       // o PC reenvia a cada 5 s: so recomeca o texto se a musica mudou (senao nunca passava do artista)
       if (rx[0] == 'T' && rx[1] == ':' && strcmp(song, rx + 2) != 0) { strcpy(song, rx + 2); scrollPos = 0; scrollAt = millis(); }
+      if (rx[0] == 'H' && rx[1] == ':' && rxLen == 6) {
+        int hh = atoi(rx + 2) / 100, mm = atoi(rx + 2) % 100;
+        if (hh < 24 && mm < 60) { clockMin = hh * 60 + mm; clockAt = millis(); }
+      }
       rxLen = 0;
     } else if (ch != '\r' && rxLen < 64) rx[rxLen++] = ch;
   }
@@ -269,7 +297,7 @@ void readSerial() {
 // ---------------- MEMORIA (EEPROM) ----------------
 // O Uno reinicia toda vez que o PC abre a porta (boot, USB caindo, reconexao):
 // sem isto os volumes voltavam pra 50% a cada vez. Grava 2 s depois da ultima mudanca.
-const uint8_t EEPROM_MAGIC = 0xA6;   // troque se mudar o formato abaixo
+const uint8_t EEPROM_MAGIC = 0xA7;   // troque se mudar o formato abaixo
 const unsigned long SAVE_DELAY_MS = 2000;
 struct Saved { int value; bool muted; };
 
@@ -306,6 +334,7 @@ void setup() {
     pinMode(channels[i].btn, INPUT_PULLUP);
     btnStable[i] = btnLastRead[i] = HIGH;
   }
+  pinMode(CLOCK_BTN, INPUT_PULLUP);
 
   loadVolumes();
 
@@ -315,13 +344,13 @@ void setup() {
   lastAB = readAB();
   attachInterrupt(digitalPinToInterrupt(ENC_A), encoderIsr, CHANGE);
   attachInterrupt(digitalPinToInterrupt(ENC_B), encoderIsr, CHANGE);
-  labelUntil = millis() + LABEL_MS;   // ao ligar mostra "GE"
   lcdChannelUntil = millis() + LCD_CHANNEL_MS;
 }
 
 void loop() {
   updateEncoder();
   updateButtons();
+  updateClockButton();
   readSerial();
   updateShown();
   refreshDisplay();
