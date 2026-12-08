@@ -15,11 +15,11 @@ func TestCleanSongText(t *testing.T) {
 	}
 }
 
-func TestMicBars(t *testing.T) {
-	cases := map[float32]int{0: 0, 0.01: 0, 0.0625: 7, 0.25: 13, 1: 13}
+func TestMeterBars(t *testing.T) {
+	cases := map[float32]int{0: 0, 0.005: 0, 0.5: 7, 1: 13, 2: 13}
 	for in, want := range cases {
-		if got := micBars(in); got != want {
-			t.Errorf("micBars(%v) = %d, want %d", in, got, want)
+		if got := meterBars(in); got != want {
+			t.Errorf("meterBars(%v) = %d, want %d", in, got, want)
 		}
 	}
 }

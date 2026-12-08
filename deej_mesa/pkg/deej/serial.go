@@ -35,7 +35,7 @@ type SerialIO struct {
 
 	sliderMoveConsumers []chan SliderMoveEvent
 
-	// MESA DE SOM: musica, hora, mic e saida sao escritos por goroutines diferentes
+	// MESA DE SOM: musica, hora, nivel do som e saida sao escritos por goroutines diferentes
 	writeMu sync.Mutex
 }
 
@@ -119,7 +119,7 @@ func (sio *SerialIO) Start() error {
 
 	done := make(chan struct{})
 	go sio.sendSongs(namedLogger, sio.conn, done)
-	go sio.sendMic(namedLogger, sio.conn, done)
+	go sio.sendMeter(namedLogger, sio.conn, done)
 
 	// read lines or await a stop
 	go func() {

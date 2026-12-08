@@ -2,10 +2,7 @@ package deej
 
 // MESA DE SOM: a tela LCD so tem A-Z, 0-9, espaco e "-"
 
-import (
-	"math"
-	"strings"
-)
+import "strings"
 
 var accentReplacer = strings.NewReplacer(
 	"Á", "A", "À", "A", "Â", "A", "Ã", "A", "Ä", "A",
@@ -29,13 +26,13 @@ func cleanSongText(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
-// micBars: pico do microfone (0..1) -> 0..13 pedacos da barra. Raiz quadrada porque
-// a voz normal fica em 0,02..0,3; barra cheia em 0,25. Abaixo de 0,02 e chiado/ventoinha.
-func micBars(peak float32) int {
-	if peak < 0.02 {
+// meterBars: pico do som (0..1) -> 0..13 pedacos da barra. Musica fica perto do topo,
+// entao a escala e reta (raiz quadrada deixava a barra sempre cheia); abaixo de 0,01 e silencio.
+func meterBars(peak float32) int {
+	if peak < 0.01 {
 		return 0
 	}
-	n := int(math.Sqrt(float64(peak)/0.25)*13 + 0.5)
+	n := int(float64(peak)*13 + 0.5)
 	if n > 13 {
 		n = 13
 	}

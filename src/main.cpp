@@ -16,13 +16,13 @@
 //  Display de 7 segmentos: so a hora: HH, depois MM, depois apaga.
 //  Tela LCD: mexeu, mostra canal e volume (ex: "SPOT  45") por 3 s; depois a musica correndo.
 //            Digito pequeno = numero do canal. MONO = mudo, LOUD = 80%+ (so junto com o volume).
-//            A barra em arco e so do microfone: mexe com a voz e o equalizador acende.
+//            A barra em arco e um VU do som que esta tocando; o equalizador acende junto.
 //  Luz da tela: transistor no pino 12, mais fraca a noite (22h..7h).
 //
 //  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
 //                              H:HHMM              (hora, a cada 1 s)
-//                              M:n                 (microfone, 0..13, a cada 100 ms falando)
+//                              M:n                 (nivel do som tocando, 0..13, a cada 100 ms)
 //                              O:NOME              (saida de som que ficou ligada)
 //  Manda pro PC:               K:PLAY / K:NEXT / K:PREV  (o deej_mesa aperta a tecla de midia)
 //                              K:OUT? / K:OUT      (qual saida esta ligada / passa pra proxima)
@@ -51,10 +51,10 @@ const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
 const unsigned long ACCEL_MS = 60;         // cliques mais juntos que isso = girando rapido: pula 3x
 const int  ACCEL_FACTOR = 3;
 const int  LOUD_PERCENT = 80;              // icone LOUD acende a partir daqui
-const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: o mic esta calado
+const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: silencio
 const unsigned long OUT_EXIT_HOLD_MS = 3000; // modo de troca de saida: segurar o relogio 3 s sai
 const unsigned long OUT_IDLE_MS = 5000;      // ... ou 5 s sem mexer
-const unsigned long MIC_DECAY_MS = 80;     // a barra do mic desce 1 pedaco a cada 80 ms
+const unsigned long MIC_DECAY_MS = 50;     // a barra do VU desce 1 pedaco a cada 50 ms
 const int  BACKLIGHT_DAY = 7, BACKLIGHT_NIGHT = 2;   // brilho da luz da tela, 0..7
 const int  NIGHT_FROM_H = 22, NIGHT_TO_H = 7;        // noite: das 22h as 7h
 
@@ -236,7 +236,7 @@ void updateLcd() {
     for (int k = 0; k < 14; k++)
       if (g & LCD_ORDER[k]) lcdBit(2 + 15 * n + k);
   }
-  // a barra e so do microfone: sobe na hora e desce devagar (senao pisca a cada silaba)
+  // a barra e o VU do som: sobe na hora e desce devagar (senao pisca a cada batida)
   int target = millis() - micAt < MIC_TIMEOUT_MS ? micLevel : 0;
   if (target >= micShown) micShown = target;
   else if (millis() - micDecayAt >= MIC_DECAY_MS) { micShown--; micDecayAt = millis(); }
