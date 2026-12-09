@@ -87,7 +87,7 @@ Se mudar a ordem dos botões na protoboard, mude `BTN_AT` em `src/main.cpp`.
 - **Barra em arco**: VU do som que está tocando no PC.
 
 ### Luz da tela (mais fraca a noite)
-O firmware controla a luz da tela pelo **pino 12**: brilho cheio de dia, 2/7 das 22h às 7h.
+O firmware controla a luz da tela pelo **pino 12**: brilho cheio de dia, 2/7 da 1h às 7h.
 Usa um transistor **PNP A1015**. Olhando a face reta, pernas para baixo: **E C B** (emissor, coletor, base).
 
 | Perna do A1015 | Vai em |

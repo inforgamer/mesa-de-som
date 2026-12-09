@@ -26,7 +26,7 @@ O firmware também tem um botão de play (1 toque = play/pause, 2 = anterior, se
 - **Barra em arco:** um VU do som que está tocando no PC, com o ícone do equalizador.
 - **Display de 7 segmentos:** só a hora. Primeiro a hora, depois os minutos, depois apaga um instante.
 - **Trocar a saída (fone / caixa):** segure o relógio para entrar no modo de troca. Cada toque curto passa para a próxima saída no Voicemeeter: `A1 E A2` → `SAIDA A1` → `SAIDA A2`. Segure 3 s ou fique 5 s parado para sair.
-- **Luz da tela:** mais fraca das 22h às 7h, se houver um transistor no pino 12 (ainda não montado).
+- **Luz da tela:** mais fraca da 1h às 7h, se houver um transistor no pino 12 (ainda não montado).
 - A mesa liga sozinha com o Windows.
 
 ## Como funciona

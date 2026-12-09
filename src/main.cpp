@@ -17,7 +17,7 @@
 //  Tela LCD: mexeu, mostra canal e volume (ex: "SPOT  45") por 3 s; depois a musica correndo.
 //            Digito pequeno = numero do canal. MONO = mudo, LOUD = 80%+ (so junto com o volume).
 //            A barra em arco e um VU do som que esta tocando; o equalizador acende junto.
-//  Luz da tela: PNP (A1015) no pino 12, mais fraca a noite (22h..7h).
+//  Luz da tela: PNP (A1015) no pino 12, mais fraca a noite (1h..7h).
 //
 //  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
@@ -55,7 +55,7 @@ const unsigned long OUT_EXIT_HOLD_MS = 3000; // modo de troca de saida: segurar 
 const unsigned long OUT_IDLE_MS = 5000;      // ... ou 5 s sem mexer
 const unsigned long MIC_DECAY_MS = 50;     // a barra do VU desce 1 pedaco a cada 50 ms
 const int  BACKLIGHT_DAY = 4, BACKLIGHT_NIGHT = 1;   // brilho da luz da tela, 0..7 (7 = cheio)
-const int  NIGHT_FROM_H = 22, NIGHT_TO_H = 7;        // noite: das 22h as 7h
+const int  NIGHT_FROM_H = 1, NIGHT_TO_H = 7;         // noite: da 1h as 7h
 
 // ---------------- PINOS ----------------
 const int ENC_A = 2;     // ponta do encoder (o GND continua na mesma perna de antes)
@@ -115,7 +115,10 @@ int backlightLevel() {
   int m = nowMinutes();
   if (m < 0) return BACKLIGHT_DAY;
   int h = m / 60;
-  return (h >= NIGHT_FROM_H || h < NIGHT_TO_H) ? BACKLIGHT_NIGHT : BACKLIGHT_DAY;
+  // a noite pode virar o dia (22h..7h) ou nao (1h..7h)
+  bool night = NIGHT_FROM_H < NIGHT_TO_H ? (h >= NIGHT_FROM_H && h < NIGHT_TO_H)
+                                         : (h >= NIGHT_FROM_H || h < NIGHT_TO_H);
+  return night ? BACKLIGHT_NIGHT : BACKLIGHT_DAY;
 }
 
 void showNumber(int n) { shown[0] = DIGITS[n / 10]; shown[1] = DIGITS[n % 10]; }
