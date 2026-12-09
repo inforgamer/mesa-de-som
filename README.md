@@ -50,6 +50,8 @@ encoder + botões -> Arduino Uno --USB "v0|v1|v2" "K:..."--> deej_mesa -> volume
 - **[`config.yaml`](config.yaml):** configuração do deej (canais, porta COM).
 - **[`ponte_voicemeeter.ps1`](ponte_voicemeeter.ps1):** o Voicemeeter ignora o volume do Windows. Esta ponte lê o volume geral do Windows e copia para o fader `Strip[3]` pela `VoicemeeterRemote64.dll`. 0% vira -60 dB e 100% vira +12 dB, o máximo do fader. Acima de 0 dB pode estourar.
 - **[`iniciar_mesa.bat`](iniciar_mesa.bat):** liga o `deej_mesa.exe` e a ponte, sem abrir nenhum dos dois duas vezes. Um atalho na pasta Inicializar roda esse arquivo.
+- **[`manter_deej.ps1`](manter_deej.ps1):** o `iniciar_mesa.bat` liga o `deej_mesa.exe` por este arquivo, que liga de novo se ele fechar com erro. O próprio deej_mesa tem um vigia: se o envio da música e da hora parar por 60 s, ele grava `logs/travou-*.log` (onde cada parte do programa estava) e fecha, para ser religado. Fechar pelo **Quit** da bandeja não religa.
+- **Para gravar o firmware:** feche o deej_mesa pelo **Quit** da bandeja. Se só matar o processo, o `manter_deej.ps1` liga de novo em 3 s e ocupa a COM6.
 
 ## Hardware
 

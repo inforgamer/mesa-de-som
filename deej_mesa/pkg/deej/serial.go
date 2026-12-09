@@ -37,6 +37,8 @@ type SerialIO struct {
 
 	// MESA DE SOM: musica, hora, nivel do som e saida sao escritos por goroutines diferentes
 	writeMu sync.Mutex
+	// MESA DE SOM: quando o sendSongs deu a ultima volta (UnixNano, lido pelo watchdog)
+	lastBeat int64
 }
 
 // SliderMoveEvent represents a single slider move captured by deej
@@ -65,6 +67,8 @@ func NewSerialIO(deej *Deej, logger *zap.SugaredLogger) (*SerialIO, error) {
 
 	// respond to config changes
 	sio.setupOnConfigReload()
+
+	go sio.watchdog()
 
 	return sio, nil
 }
@@ -118,6 +122,7 @@ func (sio *SerialIO) Start() error {
 	sio.lastKnownNumSliders = 0
 
 	done := make(chan struct{})
+	sio.beat()
 	go sio.sendSongs(namedLogger, sio.conn, done)
 	go sio.sendMeter(namedLogger, sio.conn, done)
 
@@ -186,6 +191,7 @@ func (sio *SerialIO) sendSongs(logger *zap.SugaredLogger, conn io.ReadWriteClose
 		}
 
 		song := currentSong()
+		sio.beat()
 		ticks++
 		if song == last && ticks%5 != 0 {
 			continue
