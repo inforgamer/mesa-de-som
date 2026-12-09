@@ -67,7 +67,7 @@ function Converter-ParaDb([float]$s) { -60 + 72 * $s }
 if ((Converter-ParaDb 1) -ne 12 -or (Converter-ParaDb 0) -ne -60 -or [math]::Round((Converter-ParaDb 0.5), 1) -ne -24) { throw 'conversao de dB errada' }
 
 # No boot a ponte abre antes do Voicemeeter: se conectar cedo demais, fica surda. Espera ele abrir.
-# shortcut: se o Voicemeeter for fechado e aberto de novo, reinicie a ponte (atalho Mesa de Som nao reinicia sozinho).
+# Se mesmo assim a conexao sair ruim (ou o Voicemeeter for fechado e aberto de novo), o laco abaixo reconecta.
 while (-not (Get-Process voicemeeterpro, voicemeeter, voicemeeter8, voicemeeter8x64 -ErrorAction SilentlyContinue)) { Start-Sleep 2 }
 Start-Sleep 5
 
@@ -76,6 +76,7 @@ if ($r -lt 0) { throw "Nao consegui falar com o Voicemeeter (VBVMR_Login = $r)" 
 Write-Host "Ponte ligada: volume do Windows -> $ALVO.Gain  (Ctrl+C para sair)"
 
 $ultimo = $null
+$falhas = 0
 try {
   while ($true) {
     try {
@@ -88,7 +89,17 @@ try {
         [void][Ponte]::VBVMR_SetParameterFloat("$ALVO.Mute", [float][int]$mudo)
         Write-Host ("{0:N0}% -> {1:N1} dB{2}" -f ($s * 100), $db, $(if ($mudo) { ' (mudo)' } else { '' }))
         # so marca como enviado se o Voicemeeter aceitou (ao ligar o PC ele pode abrir depois da ponte)
-        if ($ok -eq 0) { $ultimo = $estado } else { Start-Sleep -Milliseconds 1000 }
+        if ($ok -eq 0) { $ultimo = $estado; $falhas = 0 }
+        else {
+          # 5 falhas seguidas = conexao ruim (2026-12-09: ficou assim das 13:24 as 15:57): conecta de novo
+          $falhas++
+          if ($falhas -ge 5) {
+            [void][Ponte]::VBVMR_Logout(); Start-Sleep 2
+            Write-Host "Reconectando no Voicemeeter (VBVMR_Login = $([Ponte]::VBVMR_Login()))"
+            $falhas = 0
+          }
+          Start-Sleep -Milliseconds 1000
+        }
       }
     } catch { Start-Sleep -Milliseconds 500 }   # saida padrao trocando: tenta de novo
     Start-Sleep -Milliseconds 50

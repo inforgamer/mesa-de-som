@@ -7,7 +7,7 @@
 //  APERTA Geral/Spotify/Discord ... escolhe o canal
 //  SEGURA o botao .... muta / desmuta aquele canal
 //  GIRA .............. muda o volume do canal escolhido
-//  2 TOQUES no canal . volume vai pra 100%; 2 toques de novo: volta pro valor de antes
+//  2 TOQUES no canal . volume vai pra 100%; 2 toques de novo: volta (no Geral nao: la 100% = +12 dB)
 //  GIRA RAPIDO ....... pula 3x mais
 //  TOQUE NO RELOGIO .. canal do navegador (Opera, Chrome, Edge, Firefox, Brave)
 //  SEGURA RELOGIO .... abre/fecha o menu: SAIDA (Voicemeeter A1+A2/A1/A2), DIA e NOITE (brilho
@@ -37,13 +37,12 @@ const long BAUD = 115200;               // igual ao baud_rate do config.yaml
 const int  STEPS_PER_DETENT = 2;        // medido: rodinha do mouse da 2 passos por clique
 const int  VOLUME_STEP = 41;            // quanto cada clique muda (41 = ~4%)
 const bool INVERT_ENCODER = true;       // medido: girar pra direita dava passos negativos
-const unsigned long SEND_INTERVAL_MS = 20;     // checa mudancas a cada 20 ms
-const unsigned long KEEPALIVE_MS = 20;         // o deej para de ler se a USB fica sem dados: manda sempre (o LED TX pisca, tampe com fita)
+const unsigned long SEND_INTERVAL_MS = 20;     // manda os volumes sempre, a cada 20 ms: o deej para de ler se a USB fica sem dados (o LED TX pisca, tampe com fita)
 const unsigned long DEBOUNCE_MS = 50;      // 30 deixava um toque com mau contato virar "2 toques" (100%)
 const unsigned long LONG_PRESS_MS = 600;   // tempo segurando pra mutar
 const unsigned long CLOCK_STEP_MS = 1500;  // relogio: HH por 1,5 s, MM por 1,5 s, apagado 0,4 s
 const unsigned long CLOCK_GAP_MS = 400;
-const unsigned long DOUBLE_TAP_MS = 350;   // play: segundo toque dentro disso = musica anterior
+const unsigned long DOUBLE_TAP_MS = 350;   // segundo toque dentro disso = 2 toques (canal: 100%; play: anterior)
 const bool PLAY_ENABLED = false;          // botao play (5o degrau da escada) desligado: nao tem botao montado
 const unsigned long LCD_CHANNEL_MS = 3000; // mexeu: a tela LCD mostra o canal por 3 s, depois volta pra musica
 const unsigned long SCROLL_MS = 400;       // velocidade do texto correndo
@@ -51,9 +50,9 @@ const unsigned long LCD_FRAME_MS = 40;     // monta a tela no maximo 25 vezes po
 const unsigned long ACCEL_MS = 60;         // cliques mais juntos que isso = girando rapido: pula 3x
 const int  ACCEL_FACTOR = 3;
 const int  LOUD_PERCENT = 80;              // icone LOUD acende a partir daqui
-const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: silencio
+const unsigned long VU_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: silencio
 const unsigned long MENU_IDLE_MS = 10000;     // menu de configuracoes fecha sozinho depois de 10 s parado
-const unsigned long MIC_DECAY_MS = 50;     // a barra do VU desce 1 pedaco a cada 50 ms
+const unsigned long VU_DECAY_MS = 50;     // a barra do VU desce 1 pedaco a cada 50 ms
 // Configuracoes que o menu muda (ficam na EEPROM). Estes sao os valores de fabrica.
 struct Settings {
   uint8_t lightDay, lightNight;   // brilho da luz da tela, 0..7 (7 = cheio)
@@ -70,7 +69,7 @@ const int SEG[7] = { 5, 6, 7, 8, 9, 10, 11 };
 // perna COMUM (catodo) de cada digito: LOW = digito ligado
 const int DIG[2] = { A4, A5 };   // A4 = digito da esquerda, A5 = da direita
 // tela LCD do MP3 (C+5V, INH e LED+ no 5V). Mapa em LCD_MAPA.md
-const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;
+const int LCD_CE = A1, LCD_CLK = 13, LCD_DAT = 4;   // CLK e DAT fixos em lcdByte (escrita direta)
 // luz de fundo da tela por um PNP (A1015): emissor no 5V, coletor no LED+, base no pino 12 com 300 ohm.
 // PNP liga com a base em LOW. Sem o transistor, nada acontece.
 const int BACKLIGHT_PIN = 12;
@@ -145,6 +144,8 @@ void updateShown() {
 // Com 300 ohm cada pino de digito puxa no maximo ~10 mA, dentro do limite do Uno.
 int seg = 0;
 unsigned long lastSegAt = 0;
+int lightNow = DEFAULT_CFG.lightDay;   // backlightLevel() guardado: a conta so muda de hora em hora
+unsigned long lightAt = 0;
 
 void refreshDisplay() {
   if (micros() - lastSegAt < 1000) return;   // 1 segmento por ms = ~140 quadros/s
@@ -154,7 +155,7 @@ void refreshDisplay() {
   for (int d = 0; d < 2; d++) digitalWrite(DIG[d], (shown[d] >> seg) & 1 ? LOW : HIGH);
   digitalWrite(SEG[seg], HIGH);
   // luz da tela: liga em "nivel" de cada 7 passos (PWM feito aqui, o 12 nao tem PWM de hardware)
-  digitalWrite(BACKLIGHT_PIN, seg < backlightLevel() ? LOW : HIGH);   // LOW = PNP ligado
+  digitalWrite(BACKLIGHT_PIN, seg < lightNow ? LOW : HIGH);   // LOW = PNP ligado
 }
 
 // ---------------- TELA LCD (CD75823B, protocolo CCB) ----------------
@@ -177,10 +178,10 @@ const uint8_t LCD_BAR[13] = { 138, 139, 140, 141, 142, 143, 130, 131, 132, 133, 
 const uint8_t LCD_LOUD = 123, LCD_EQ = 137, LCD_MONO = 156;   // icones (numero D do LCD_MAPA.md)
 // digito pequeno: bit D de cada segmento a..g (0 = sem segmento)
 const uint8_t SMALL_SEG[7] = { 16, 31, 61, 103, 106, 118, 46 };   // d e f deduzidos pelos grupos 13 e 15
-int micLevel = 0;                   // 0..13, mandado pelo PC ("M:n")
-unsigned long micAt = 0;
-int micShown = 0;                   // o que a barra mostra (desce devagar)
-unsigned long micDecayAt = 0;
+int vuLevel = 0;                   // 0..13, mandado pelo PC ("M:n")
+unsigned long vuAt = 0;
+int vuShown = 0;                   // o que a barra mostra (desce devagar)
+unsigned long vuDecayAt = 0;
 char outName[9] = "";               // saida de som ligada ("O:NOME")
 unsigned long outUntil = 0;
 uint8_t lcdSentBuf[LCD_BYTES];
@@ -212,13 +213,26 @@ uint16_t glyph(char c) {
   }
 }
 
+// Escrita direta nas portas (shiftOut com digitalWrite levava ~2 ms por envio; assim ~0,3 ms).
+// Fixo nos pinos LCD_CLK = 13 (PB5) e LCD_DAT = 4 (PD4). O chip pede pulsos de clock de pelo menos
+// ~0,16 us: o delayMicroseconds(1) da folga.
+void lcdByte(uint8_t b) {
+  for (uint8_t m = 0x80; m; m >>= 1) {
+    if (b & m) PORTD |= _BV(4); else PORTD &= ~_BV(4);
+    PORTB |= _BV(5);
+    delayMicroseconds(1);
+    PORTB &= ~_BV(5);
+    delayMicroseconds(1);
+  }
+}
+
 void lcdSend() {
-  // o envio leva ~2 ms: apaga o display de 7 segmentos pra o segmento aceso nao dar um pulso de brilho
+  // apaga o display de 7 segmentos durante o envio pra o segmento aceso nao dar um pulso de brilho
   for (int d = 0; d < 2; d++) digitalWrite(DIG[d], HIGH);
   digitalWrite(LCD_CE, LOW);
-  shiftOut(LCD_DAT, LCD_CLK, MSBFIRST, LCD_ADDR);
+  lcdByte(LCD_ADDR);
   digitalWrite(LCD_CE, HIGH);
-  for (int i = 0; i < LCD_BYTES; i++) shiftOut(LCD_DAT, LCD_CLK, MSBFIRST, lcdBuf[i]);
+  for (int i = 0; i < LCD_BYTES; i++) lcdByte(lcdBuf[i]);
   digitalWrite(LCD_CE, LOW);
 }
 
@@ -265,7 +279,7 @@ void menuClose() {
   saveAll();
 }
 
-// Monta a tela inteira e so manda se mudou (cada envio leva ~2 ms);
+// Monta a tela inteira e so manda se mudou;
 // a cada 2 s reenvia mesmo assim, caso a tela tenha piscado por mau contato.
 unsigned long lcdBuiltAt = 0;
 
@@ -301,17 +315,17 @@ void updateLcd() {
       if (g & LCD_ORDER[k]) lcdBit(2 + 15 * n + k);
   }
   // a barra e o VU do som: sobe na hora e desce devagar (senao pisca a cada batida)
-  int target = millis() - micAt < MIC_TIMEOUT_MS ? micLevel : 0;
-  if (target >= micShown) micShown = target;
-  else if (millis() - micDecayAt >= MIC_DECAY_MS) { micShown--; micDecayAt = millis(); }
-  for (int i = 0; i < micShown; i++) lcdBit(LCD_BAR[i]);
-  if (micShown > 0) lcdBit(LCD_EQ);
+  int target = millis() - vuAt < VU_TIMEOUT_MS ? vuLevel : 0;
+  if (target >= vuShown) vuShown = target;
+  else if (millis() - vuDecayAt >= VU_DECAY_MS) { vuShown--; vuDecayAt = millis(); }
+  for (int i = 0; i < vuShown; i++) lcdBit(LCD_BAR[i]);
+  if (vuShown > 0) lcdBit(LCD_EQ);
   // MONO e LOUD so enquanto a tela mostra o volume
   if (showingChannel) {
     if (c.muted) lcdBit(LCD_MONO);
     else if (toPercent(c.value) >= LOUD_PERCENT) lcdBit(LCD_LOUD);
   }
-  // digito pequeno = numero do canal (1, 2, 3)
+  // digito pequeno = numero do canal (1..4)
   uint8_t d = DIGITS[current + 1];
   for (int i = 0; i < 7; i++) if (d & (1 << i)) lcdBit(SMALL_SEG[i]);
 
@@ -322,7 +336,7 @@ void updateLcd() {
 }
 
 // ---------------- ENCODER ----------------
-// Lido por interrupcao: assim o envio da tela LCD (~2 ms) nao perde cliques.
+// Lido por interrupcao: assim o envio da tela LCD nao perde cliques.
 const int8_t QDEC[16] = { 0, -1, 1, 0,  1, 0, 0, -1,  -1, 0, 0, 1,  0, 1, -1, 0 };
 volatile uint8_t lastAB = 0;
 volatile int encSteps = 0;
@@ -380,8 +394,9 @@ unsigned long lastChanTapAt = 0;
 int volumeBeforeMax[NUM_CHANNELS] = { 512, 512, 512, 512 };
 
 void selectChannel(int i, unsigned long now) {
-  // 2 toques no mesmo canal: vai pra 100%; de novo: volta pro valor de antes
-  if (i == lastChanTap && now - lastChanTapAt < DOUBLE_TAP_MS) {
+  // 2 toques no mesmo canal: vai pra 100%; de novo: volta pro valor de antes.
+  // No Geral nao: 100% la e +12 dB no Voicemeeter, e um mau contato ja virou "2 toques".
+  if (i != BTN_GE && i == lastChanTap && now - lastChanTapAt < DOUBLE_TAP_MS) {
     Channel &c = channels[i];
     c.muted = false;
     if (c.value < 1023) { volumeBeforeMax[i] = c.value; c.value = 1023; }
@@ -446,7 +461,7 @@ void sendValues() {
   Serial.println();
 }
 
-// Recebe "T:texto" (musica) e "H:HHMM" (hora) do PC. Linha maior que 64 letras e cortada.
+// Recebe do PC "T:texto" (musica), "H:HHMM" (hora), "M:n" (VU) e "O:NOME" (saida). Linha maior que 64 letras e cortada.
 char rx[65];
 int rxLen = 0;
 
@@ -461,7 +476,7 @@ void readSerial() {
         int hh = atoi(rx + 2) / 100, mm = atoi(rx + 2) % 100;
         if (hh < 24 && mm < 60) { clockMin = hh * 60 + mm; clockAt = millis(); }
       }
-      if (rx[0] == 'M' && rx[1] == ':') { micLevel = constrain(atoi(rx + 2), 0, 13); micAt = millis(); }
+      if (rx[0] == 'M' && rx[1] == ':') { vuLevel = constrain(atoi(rx + 2), 0, 13); vuAt = millis(); }
       if (rx[0] == 'O' && rx[1] == ':') { strncpy(outName, rx + 2, 8); outName[8] = 0; outUntil = millis() + LCD_CHANNEL_MS; }
       rxLen = 0;
     } else if (ch != '\r' && rxLen < 64) rx[rxLen++] = ch;
@@ -498,7 +513,7 @@ void saveAll() {   // EEPROM.put so regrava os bytes que mudaram
 }
 
 // ---------------- PROGRAMA ----------------
-unsigned long lastCheck = 0, lastSend = 0, changedAt = 0;
+unsigned long lastCheck = 0, changedAt = 0;
 long lastSum = -1, savedSum = -1;
 
 void setup() {
@@ -508,7 +523,7 @@ void setup() {
   pinMode(ENC_B, INPUT_PULLUP);
   for (int s = 0; s < 7; s++) { pinMode(SEG[s], OUTPUT); digitalWrite(SEG[s], LOW); }
   for (int d = 0; d < 2; d++) { pinMode(DIG[d], OUTPUT); digitalWrite(DIG[d], HIGH); }
-  pinMode(BTN_PIN, INPUT_PULLUP);  // puxada externa de 600 ohm + interna: fio solto le "nenhum botao", nao lixo
+  pinMode(BTN_PIN, INPUT_PULLUP);  // puxada externa de 300 ohm + interna: fio solto le "nenhum botao", nao lixo
 
   loadVolumes();
 
@@ -528,6 +543,7 @@ void loop() {
   updateButtons();
   readSerial();
   updateShown();
+  if (millis() - lightAt >= 1000 || menuOpen) { lightAt = millis(); lightNow = backlightLevel(); }   // menu: ve o brilho na hora
   refreshDisplay();
   updateLcd();
 
@@ -539,10 +555,7 @@ void loop() {
     if (savedSum == -1) savedSum = sum;   // valores recem-lidos da EEPROM: nada pra gravar
     if (sum != lastSum) changedAt = millis();
     if (sum != savedSum && millis() - changedAt >= SAVE_DELAY_MS) { saveAll(); savedSum = sum; }
-    if (sum != lastSum || millis() - lastSend >= KEEPALIVE_MS) {
-      lastSum = sum;
-      lastSend = millis();
-      sendValues();
-    }
+    lastSum = sum;
+    sendValues();
   }
 }

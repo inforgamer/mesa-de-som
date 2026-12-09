@@ -1,6 +1,6 @@
 # Mapa da tela do MP3 (CD75823B / LC75823)
 
-Ligacao: C+5V, INH, LED+ -> 5V | GND -> GND | CE -> A5 | CLK -> 13 | DAT -> 4
+Ligacao: C+5V, INH -> 5V | LED+ -> coletor do PNP A1015 (pino 12, ver GUIA_V3) | GND -> GND | CE -> A1 | CLK -> 13 | DAT -> 4
 Protocolo CCB: endereco 0x82, 20 bytes (D1..D156 + 4 bits de controle zerados).
 Atencao: se o 5V/GND da placa soltar, a tela vive pelos fios de dados e fica maluca
 (brilho caindo, animacao sozinha). Solda do 5V/GND precisa estar firme.
