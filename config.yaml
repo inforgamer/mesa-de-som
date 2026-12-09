@@ -5,7 +5,7 @@
 #   0 = Geral    (botao GE)
 #   1 = Spotify  (botao SP)
 #   2 = Discord  (botao dc)
-#   (o botao In virou o botao do relogio; o mic nao e mais controlado pela mesa)
+#   3 = Navegador (toque no botao do relogio; segurar abre as configuracoes)
 #
 # Opcoes uteis:
 #   master        -> volume geral do PC
@@ -22,6 +22,12 @@ slider_mapping:
   0: master        # Voicemeeter ignora este volume: a ponte_voicemeeter.ps1 copia ele pro fader
   1: spotify.exe
   2: discord.exe
+  3:               # navegadores (Opera GX tambem e opera.exe)
+    - opera.exe
+    - chrome.exe
+    - msedge.exe
+    - firefox.exe
+    - brave.exe
 
 # Porta do Uno (aparece no PlatformIO / Gerenciador de Dispositivos)
 com_port: COM6

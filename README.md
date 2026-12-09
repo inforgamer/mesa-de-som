@@ -1,6 +1,6 @@
 # Mesa de Som caseira
 
-Um mixer de volume físico para o Windows. Tem um botão giratório e quatro botões (três de canal e um de relógio), e controla o volume de cada programa em separado. Foi feito com peças de sucata e custou zero.
+Um mixer de volume físico para o Windows. Tem um botão giratório e quatro botões (três de canal e um de relógio/navegador), e controla o volume de cada programa em separado. Foi feito com peças de sucata e custou zero.
 
 - **Botão giratório:** o encoder da rodinha de um mouse.
 - **Placa:** um Arduino Uno (RoboCore BlackBoard).
@@ -12,7 +12,7 @@ Um mixer de volume físico para o Windows. Tem um botão giratório e quatro bot
 | Botão | Canal | Na tela | Controla |
 |---|---|---|---|
 | Geral | Geral | `GERAL` | fader do Voicemeeter (Strip 3), até +12 dB |
-| Relógio | — | — | segurar: modo de troca de saída no Voicemeeter |
+| Relógio | canal Navegador (Opera, Chrome, Edge, Firefox, Brave) | — | segurar: menu de configurações |
 | Spotify | Spotify | `SPOT` | volume do `spotify.exe` |
 | Discord | Discord | `DISC` | volume do `discord.exe` |
 
@@ -25,7 +25,7 @@ O firmware também tem um botão de play (1 toque = play/pause, 2 = anterior, se
 - **Tela LCD:** quando você mexe, mostra o canal e o volume (`SPOT  45`) por 3 s, com o ícone `MONO` (mudo) ou `LOUD` (80% ou mais). Depois volta para a música do Spotify correndo.
 - **Barra em arco:** um VU do som que está tocando no PC, com o ícone do equalizador.
 - **Display de 7 segmentos:** só a hora. Primeiro a hora, depois os minutos, depois apaga um instante.
-- **Trocar a saída (fone / caixa):** segure o relógio para entrar no modo de troca. Cada toque curto passa para a próxima saída no Voicemeeter: `A1 E A2` → `SAIDA A1` → `SAIDA A2`. Segure 3 s ou fique 5 s parado para sair.
+- **Configurações:** Segure o relógio para abrir o menu: `SAIDA` (saída do Voicemeeter), `DIA` e `NOITE` (brilho da luz da tela, 0 a 7), `DE` e `ATE` (horas da noite). Girar escolhe o item; um toque no relógio entra no item (o texto pisca) e girar muda o valor; outro toque volta. Segure de novo, toque num canal ou fique 10 s parado para fechar e salvar. Em `SAIDA`, cada clique do botão giratório passa para a próxima saída: `A1 E A2` → `SAIDA A1` → `SAIDA A2`.
 - **Luz da tela:** mais fraca da 1h às 7h, se houver um transistor no pino 12 (ainda não montado).
 - A mesa liga sozinha com o Windows.
 

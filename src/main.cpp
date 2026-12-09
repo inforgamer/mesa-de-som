@@ -9,8 +9,9 @@
 //  GIRA .............. muda o volume do canal escolhido
 //  2 TOQUES no canal . volume vai pra 100%; 2 toques de novo: volta pro valor de antes
 //  GIRA RAPIDO ....... pula 3x mais
-//  SEGURA RELOGIO .... modo de troca de saida: cada toque no relogio gira A1+A2 -> A1 -> A2
-//                      no Voicemeeter (a tela mostra qual); sai segurando 3 s ou 5 s sem mexer
+//  TOQUE NO RELOGIO .. canal do navegador (Opera, Chrome, Edge, Firefox, Brave)
+//  SEGURA RELOGIO .... abre/fecha o menu: SAIDA (Voicemeeter A1+A2/A1/A2), DIA e NOITE (brilho
+//                      da luz da tela), DE e ATE (horas da noite). Gira escolhe, toque entra/sai.
 //  PLAY .............. 1 toque = play/pause, 2 toques = musica anterior, segurar = proxima (desligado: PLAY_ENABLED)
 //
 //  Display de 7 segmentos: so a hora: HH, depois MM, depois apaga.
@@ -19,7 +20,7 @@
 //            A barra em arco e um VU do som que esta tocando; o equalizador acende junto.
 //  Luz da tela: PNP (A1015) no pino 12, mais fraca a noite (1h..7h).
 //
-//  Manda os valores pela USB:  512|512|512        (lidos pelo deej_mesa)
+//  Manda os valores pela USB:  512|512|512|512       (lidos pelo deej_mesa)
 //  Recebe do PC:               T:ARTISTA - MUSICA  (vazio = nada tocando)
 //                              H:HHMM              (hora, a cada 1 s)
 //                              M:n                 (nivel do som tocando, 0..13, a cada 100 ms)
@@ -51,11 +52,15 @@ const unsigned long ACCEL_MS = 60;         // cliques mais juntos que isso = gir
 const int  ACCEL_FACTOR = 3;
 const int  LOUD_PERCENT = 80;              // icone LOUD acende a partir daqui
 const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: silencio
-const unsigned long OUT_EXIT_HOLD_MS = 3000; // modo de troca de saida: segurar o relogio 3 s sai
-const unsigned long OUT_IDLE_MS = 5000;      // ... ou 5 s sem mexer
+const unsigned long MENU_IDLE_MS = 10000;     // menu de configuracoes fecha sozinho depois de 10 s parado
 const unsigned long MIC_DECAY_MS = 50;     // a barra do VU desce 1 pedaco a cada 50 ms
-const int  BACKLIGHT_DAY = 4, BACKLIGHT_NIGHT = 1;   // brilho da luz da tela, 0..7 (7 = cheio)
-const int  NIGHT_FROM_H = 1, NIGHT_TO_H = 7;         // noite: da 1h as 7h
+// Configuracoes que o menu muda (ficam na EEPROM). Estes sao os valores de fabrica.
+struct Settings {
+  uint8_t lightDay, lightNight;   // brilho da luz da tela, 0..7 (7 = cheio)
+  uint8_t nightFrom, nightTo;     // noite: das nightFrom h as nightTo h (iguais = nunca e noite)
+};
+const Settings DEFAULT_CFG = { 4, 1, 1, 7 };
+Settings cfg = DEFAULT_CFG;
 
 // ---------------- PINOS ----------------
 const int ENC_A = 2;     // ponta do encoder (o GND continua na mesma perna de antes)
@@ -91,7 +96,9 @@ Channel channels[] = {
   { "GERAL", 512, false },   // 0 Geral
   { "SPOT",  512, false },   // 1 Spotify
   { "DISC",  512, false },   // 2 Discord
+  { "NAVEG", 512, false },   // 3 Navegador (toque no botao do relogio)
 };
+const int CH_NAV = 3;
 const int NUM_CHANNELS = sizeof(channels) / sizeof(channels[0]);
 int current = 0;
 
@@ -113,12 +120,13 @@ int nowMinutes() {   // minutos do dia (0..1439), -1 = o PC ainda nao mandou a h
 
 int backlightLevel() {
   int m = nowMinutes();
-  if (m < 0) return BACKLIGHT_DAY;
+  if (m < 0) return cfg.lightDay;
   int h = m / 60;
   // a noite pode virar o dia (22h..7h) ou nao (1h..7h)
-  bool night = NIGHT_FROM_H < NIGHT_TO_H ? (h >= NIGHT_FROM_H && h < NIGHT_TO_H)
-                                         : (h >= NIGHT_FROM_H || h < NIGHT_TO_H);
-  return night ? BACKLIGHT_NIGHT : BACKLIGHT_DAY;
+  bool night = cfg.nightFrom < cfg.nightTo ? (h >= cfg.nightFrom && h < cfg.nightTo)
+             : cfg.nightFrom > cfg.nightTo ? (h >= cfg.nightFrom || h < cfg.nightTo)
+             : false;
+  return night ? cfg.lightNight : cfg.lightDay;
 }
 
 void showNumber(int n) { shown[0] = DIGITS[n / 10]; shown[1] = DIGITS[n % 10]; }
@@ -175,8 +183,6 @@ int micShown = 0;                   // o que a barra mostra (desce devagar)
 unsigned long micDecayAt = 0;
 char outName[9] = "";               // saida de som ligada ("O:NOME")
 unsigned long outUntil = 0;
-bool outMode = false;               // modo de troca de saida (segurou o relogio)
-unsigned long outActionAt = 0;
 uint8_t lcdSentBuf[LCD_BYTES];
 
 void lcdBit(int d) { if (d > 0) { int b = d - 1; lcdBuf[b / 8] |= 0x80 >> (b % 8); } }
@@ -216,6 +222,49 @@ void lcdSend() {
   digitalWrite(LCD_CE, LOW);
 }
 
+// ---------------- MENU DE CONFIGURACOES ----------------
+// Segurar o relogio abre e fecha. Girando escolhe o item; um toque no relogio entra no item
+// (o texto pisca) e o encoder muda o valor; outro toque volta pra lista. 10 s parado fecha.
+// Fechar grava na EEPROM.
+enum { M_SAIDA, M_DIA, M_NOITE, M_DE, M_ATE, NUM_MENU };
+bool menuOpen = false, menuEditing = false;
+int menuItem = 0;
+unsigned long menuActionAt = 0;
+void saveAll();
+
+void menuText(char *t) {   // t tem 9 posicoes
+  switch (menuItem) {
+    case M_SAIDA: if (menuEditing) snprintf(t, 9, "%-8s", outName); else strcpy(t, "SAIDA   "); break;
+    case M_DIA:   snprintf(t, 9, "DIA    %d", cfg.lightDay); break;
+    case M_NOITE: snprintf(t, 9, "NOITE  %d", cfg.lightNight); break;
+    case M_DE:    snprintf(t, 9, "DE    %02d", cfg.nightFrom); break;
+    case M_ATE:   snprintf(t, 9, "ATE   %02d", cfg.nightTo); break;
+  }
+}
+
+void menuTurn(int dir) {
+  menuActionAt = millis();
+  if (!menuEditing) { menuItem = (menuItem + dir + NUM_MENU) % NUM_MENU; return; }
+  switch (menuItem) {
+    case M_SAIDA: Serial.println(F("K:OUT")); break;   // cada clique passa pra proxima saida do Voicemeeter
+    case M_DIA:   cfg.lightDay = constrain(cfg.lightDay + dir, 0, 7); break;
+    case M_NOITE: cfg.lightNight = constrain(cfg.lightNight + dir, 0, 7); break;
+    case M_DE:    cfg.nightFrom = (cfg.nightFrom + dir + 24) % 24; break;
+    case M_ATE:   cfg.nightTo = (cfg.nightTo + dir + 24) % 24; break;
+  }
+}
+
+void menuTap() {
+  menuActionAt = millis();
+  menuEditing = !menuEditing;
+  if (menuEditing && menuItem == M_SAIDA) { strcpy(outName, "SAIDA"); Serial.println(F("K:OUT?")); }
+}
+
+void menuClose() {
+  menuOpen = menuEditing = false;
+  saveAll();
+}
+
 // Monta a tela inteira e so manda se mudou (cada envio leva ~2 ms);
 // a cada 2 s reenvia mesmo assim, caso a tela tenha piscado por mau contato.
 unsigned long lcdBuiltAt = 0;
@@ -228,7 +277,11 @@ void updateLcd() {
   Channel &c = channels[current];
   char t[9];
   int len = strlen(song);
-  if (outMode || (long)(millis() - outUntil) < 0) snprintf(t, sizeof(t), "%-8s", outName);
+  if (menuOpen) {
+    menuText(t);
+    if (menuEditing && millis() % 600 < 150) memset(t, ' ', 8);   // editando: pisca
+  }
+  else if ((long)(millis() - outUntil) < 0) snprintf(t, sizeof(t), "%-8s", outName);
   else if (len > 0 && (long)(millis() - lcdChannelUntil) >= 0) {
     if (len <= 8) snprintf(t, sizeof(t), "%-8s", song);
     else {                                         // corre: "MUSICA LONGA   MUSICA..."
@@ -296,6 +349,8 @@ void changeVolume(int dir) {
   lcdChannelUntil = millis() + LCD_CHANNEL_MS;
 }
 
+void turn(int dir) { if (menuOpen) menuTurn(dir); else changeVolume(dir); }
+
 void updateEncoder() {
   noInterrupts();
   int d = encSteps;
@@ -304,8 +359,8 @@ void updateEncoder() {
   if (d == 0) return;
   if (INVERT_ENCODER) d = -d;
   acc += d;
-  while (acc >= STEPS_PER_DETENT)  { acc -= STEPS_PER_DETENT; changeVolume(+1); }
-  while (acc <= -STEPS_PER_DETENT) { acc += STEPS_PER_DETENT; changeVolume(-1); }
+  while (acc >= STEPS_PER_DETENT)  { acc -= STEPS_PER_DETENT; turn(+1); }
+  while (acc <= -STEPS_PER_DETENT) { acc += STEPS_PER_DETENT; turn(-1); }
 }
 
 // ---------------- BOTOES ----------------
@@ -319,25 +374,29 @@ int readButton() {
 int btnStable = -1, btnLastRead = -1;
 unsigned long btnChangedAt = 0, btnDownAt = 0, lastPlayTapAt = 0;
 bool longFired = false, playTapPending = false;
-bool pressStartedInOutMode = false;
 
 int lastChanTap = -1;
 unsigned long lastChanTapAt = 0;
-int volumeBeforeMax[NUM_CHANNELS] = { 512, 512, 512 };
+int volumeBeforeMax[NUM_CHANNELS] = { 512, 512, 512, 512 };
+
+void selectChannel(int i, unsigned long now) {
+  // 2 toques no mesmo canal: vai pra 100%; de novo: volta pro valor de antes
+  if (i == lastChanTap && now - lastChanTapAt < DOUBLE_TAP_MS) {
+    Channel &c = channels[i];
+    c.muted = false;
+    if (c.value < 1023) { volumeBeforeMax[i] = c.value; c.value = 1023; }
+    else c.value = volumeBeforeMax[i];
+    lastChanTap = -1;                      // o terceiro toque comeca de novo
+  } else { lastChanTap = i; lastChanTapAt = now; }
+  current = i;
+  acc = 0;
+  lcdChannelUntil = now + LCD_CHANNEL_MS;
+}
 
 void pressed(int b, unsigned long now) {
-  if (b <= BTN_DC) {                       // canal: escolhe
-    // 2 toques no mesmo canal: vai pra 100%; de novo: volta pro valor de antes
-    if (b == lastChanTap && now - lastChanTapAt < DOUBLE_TAP_MS) {
-      Channel &c = channels[b];
-      c.muted = false;
-      if (c.value < 1023) { volumeBeforeMax[b] = c.value; c.value = 1023; }
-      else c.value = volumeBeforeMax[b];
-      lastChanTap = -1;                    // o terceiro toque comeca de novo
-    } else { lastChanTap = b; lastChanTapAt = now; }
-    current = b;
-    acc = 0;
-    lcdChannelUntil = now + LCD_CHANNEL_MS;
+  if (b <= BTN_DC) {                       // canal: escolhe (e fecha o menu, se estiver aberto)
+    if (menuOpen) menuClose();
+    selectChannel(b, now);
   } else if (b == BTN_PLAY) {
     if (playTapPending && now - lastPlayTapAt < DOUBLE_TAP_MS) { playTapPending = false; Serial.println(F("K:PREV")); }
     else { playTapPending = true; lastPlayTapAt = now; }
@@ -348,11 +407,9 @@ void held(int b, unsigned long now) {
   if (b <= BTN_DC) {                       // segurou canal = mute
     channels[b].muted = !channels[b].muted;
     lcdChannelUntil = now + LCD_CHANNEL_MS;
-  } else if (b == BTN_CLOCK && !outMode) { // segurou relogio = entra no modo de troca de saida
-    outMode = true;
-    outActionAt = now;
-    strcpy(outName, "SAIDA");
-    Serial.println(F("K:OUT?"));            // o deej_mesa responde qual saida esta ligada
+  } else if (b == BTN_CLOCK) {             // segurou relogio = abre / fecha o menu
+    if (menuOpen) menuClose();
+    else { menuOpen = true; menuEditing = false; menuItem = 0; menuActionAt = now; }
   } else if (b == BTN_PLAY) {              // segurou play = proxima
     playTapPending = false;
     Serial.println(F("K:NEXT"));
@@ -364,21 +421,15 @@ void updateButtons() {
   int r = readButton();
   if (r != btnLastRead) { btnLastRead = r; btnChangedAt = now; }
   if (now - btnChangedAt >= DEBOUNCE_MS && r != btnStable) {
-    // modo de troca: soltou o relogio depois de um toque curto = proxima saida
-    if (btnStable == BTN_CLOCK && outMode && pressStartedInOutMode && now - btnDownAt < LONG_PRESS_MS) {
-      Serial.println(F("K:OUT"));
-      outActionAt = now;
+    // o relogio age ao soltar (segurar abre o menu): toque curto = canal do navegador; no menu, entra/sai do item
+    if (btnStable == BTN_CLOCK && now - btnDownAt < LONG_PRESS_MS) {
+      if (menuOpen) menuTap(); else selectChannel(CH_NAV, now);
     }
     btnStable = r;
-    if (r >= 0) { btnDownAt = now; longFired = false; pressStartedInOutMode = outMode; pressed(r, now); }
+    if (r >= 0) { btnDownAt = now; longFired = false; pressed(r, now); }
   }
   if (btnStable >= 0 && !longFired && now - btnDownAt >= LONG_PRESS_MS) { longFired = true; held(btnStable, now); }
-  // sai do modo de troca: segurou o relogio 3 s, ou 5 s sem mexer
-  if (outMode && ((btnStable == BTN_CLOCK && pressStartedInOutMode && now - btnDownAt >= OUT_EXIT_HOLD_MS) ||
-                  (btnStable != BTN_CLOCK && now - outActionAt >= OUT_IDLE_MS))) {
-    outMode = false;
-    outUntil = 0;
-  }
+  if (menuOpen && btnStable < 0 && now - menuActionAt >= MENU_IDLE_MS) menuClose();
   // um toque so no play: espera pra ver se vem o segundo
   if (playTapPending && btnStable != BTN_PLAY && now - lastPlayTapAt >= DOUBLE_TAP_MS) {
     playTapPending = false;
@@ -420,9 +471,10 @@ void readSerial() {
 // ---------------- MEMORIA (EEPROM) ----------------
 // O Uno reinicia toda vez que o PC abre a porta (boot, USB caindo, reconexao):
 // sem isto os volumes voltavam pra 50% a cada vez. Grava 2 s depois da ultima mudanca.
-const uint8_t EEPROM_MAGIC = 0xA8;   // troque se mudar o formato abaixo
+const uint8_t EEPROM_MAGIC = 0xA9;   // troque se mudar o formato abaixo (0xA9: 4 canais + configuracoes)
 const unsigned long SAVE_DELAY_MS = 2000;
 struct Saved { int value; bool muted; };
+const int SETTINGS_ADDR = 1 + NUM_CHANNELS * sizeof(Saved);
 
 void loadVolumes() {
   if (EEPROM.read(0) != EEPROM_MAGIC) return;   // nunca gravou: fica com os valores do codigo
@@ -432,13 +484,16 @@ void loadVolumes() {
     channels[i].value = constrain(sv.value, 0, 1023);
     channels[i].muted = sv.muted;
   }
+  EEPROM.get(SETTINGS_ADDR, cfg);
+  if (cfg.lightDay > 7 || cfg.lightNight > 7 || cfg.nightFrom > 23 || cfg.nightTo > 23) cfg = DEFAULT_CFG;
 }
 
-void saveVolumes() {   // EEPROM.put so regrava os bytes que mudaram
+void saveAll() {   // EEPROM.put so regrava os bytes que mudaram
   for (int i = 0; i < NUM_CHANNELS; i++) {
     Saved sv = { channels[i].value, channels[i].muted };
     EEPROM.put(1 + i * sizeof(Saved), sv);
   }
+  EEPROM.put(SETTINGS_ADDR, cfg);
   EEPROM.update(0, EEPROM_MAGIC);
 }
 
@@ -483,7 +538,7 @@ void loop() {
     for (int i = 0; i < NUM_CHANNELS; i++) sum = sum * 31 + (channels[i].muted ? -1 : channels[i].value);
     if (savedSum == -1) savedSum = sum;   // valores recem-lidos da EEPROM: nada pra gravar
     if (sum != lastSum) changedAt = millis();
-    if (sum != savedSum && millis() - changedAt >= SAVE_DELAY_MS) { saveVolumes(); savedSum = sum; }
+    if (sum != savedSum && millis() - changedAt >= SAVE_DELAY_MS) { saveAll(); savedSum = sum; }
     if (sum != lastSum || millis() - lastSend >= KEEPALIVE_MS) {
       lastSum = sum;
       lastSend = millis();

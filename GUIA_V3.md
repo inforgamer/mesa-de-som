@@ -82,7 +82,8 @@ Se mudar a ordem dos botões na protoboard, mude `BTN_AT` em `src/main.cpp`.
 - **Gira**: muda o volume do canal escolhido. Girando rápido, pula 3 vezes mais.
 - **Segura** o botão do canal (0,6 s): muta ou desmuta. Ícone `MONO` = mudo, `LOUD` = 80% ou mais.
 - **2 toques** no canal: volume a 100%; mais 2 toques voltam ao valor de antes.
-- **Segura** Relógio: modo de troca de saída. Cada toque curto gira `A1 E A2` → `SAIDA A1` → `SAIDA A2` no Voicemeeter. Segure 3 s ou fique 5 s parado para sair.
+- **Toque** no Relógio: canal Navegador.
+- **Segura** Relógio: Segure o relógio para abrir o menu: `SAIDA` (saída do Voicemeeter), `DIA` e `NOITE` (brilho da luz da tela, 0 a 7), `DE` e `ATE` (horas da noite). Girar escolhe o item; um toque no relógio entra no item (o texto pisca) e girar muda o valor; outro toque volta. Segure de novo, toque num canal ou fique 10 s parado para fechar e salvar.
 - **Display de 7 segmentos**: só a hora (hora, minutos, apagão).
 - **Barra em arco**: VU do som que está tocando no PC.
 
