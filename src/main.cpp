@@ -54,7 +54,7 @@ const unsigned long MIC_TIMEOUT_MS = 500;  // sem "M:" do PC por isso: silencio
 const unsigned long OUT_EXIT_HOLD_MS = 3000; // modo de troca de saida: segurar o relogio 3 s sai
 const unsigned long OUT_IDLE_MS = 5000;      // ... ou 5 s sem mexer
 const unsigned long MIC_DECAY_MS = 50;     // a barra do VU desce 1 pedaco a cada 50 ms
-const int  BACKLIGHT_DAY = 7, BACKLIGHT_NIGHT = 2;   // brilho da luz da tela, 0..7
+const int  BACKLIGHT_DAY = 4, BACKLIGHT_NIGHT = 1;   // brilho da luz da tela, 0..7 (7 = cheio)
 const int  NIGHT_FROM_H = 22, NIGHT_TO_H = 7;        // noite: das 22h as 7h
 
 // ---------------- PINOS ----------------
